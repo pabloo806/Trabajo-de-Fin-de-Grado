@@ -1,53 +1,614 @@
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Función: capítulo 6, arquitectura y diseño.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\normalsize
+% =====================================================================================
+% Capítulo 6 · Diseño del sistema
+% Fuente: docs/architecture/README.md, ADR-001 a ADR-010, docs/architecture/data-model.md v1.0.1
+%         y src/setlistgen/infrastructure/persistence/schema.sql
+% Paquetes necesarios en el preámbulo: longtable, booktabs, array, graphicx, amsmath
+% Figuras esperadas en figures/ (PDF recortado exportado desde Draw.io):
+%   componentes.pdf, modelo-er.pdf, modelo-relacional.pdf
+% Citas nuevas (ver biblio/biblio-nuevas.bib): martin2017clean, chen1976er, codd1970relational,
+%   sqlite-gencol, sqlite-fk, sqlite-triggers, sqlite-planner, sqlite-eqp
+% =====================================================================================
 
 \chapter{Diseño del sistema}
-\label{cha:diseno}
+\label{cap:diseno}\label{cha:diseno}
 
+Este capítulo describe cómo se construye SetlistGen a partir de los requisitos del capítulo~\ref{cap:requisitos}. Se divide en dos partes de madurez distinta. La arquitectura (sección~\ref{sec:arquitectura}) y el modelo de datos (sección~\ref{sec:modelo-datos}) están diseñados al detalle y el esquema de la base de datos está implementado y verificado con una batería de pruebas de integración (sección~\ref{sec:pruebas-persistencia}). Los módulos de análisis, generación, interfaz y exportación (secciones~\ref{sec:motor-analisis} a~\ref{sec:diseno-exportacion}) se presentan como diseño previsto: su implementación depende de pruebas de concepto y prototipos que aún no se han realizado, y cada una de esas secciones lo indica al comienzo.
+
+\providecommand{\figDiagrama}[3]{%
+  \begin{figure}[ht!]
+    \centering
+    \IfFileExists{figures/#1.pdf}%
+      {\includegraphics[width=\linewidth,height=0.75\textheight,keepaspectratio]{figures/#1.pdf}}%
+      {\fbox{\parbox{0.8\linewidth}{\centering Falta la figura \texttt{figures/#1.pdf}}}}
+    \caption{#2}
+    \label{#3}
+  \end{figure}}
+
+% =====================================================================================
 \section{Arquitectura del sistema}
-\label{sec:dis-arquitectura}
+\label{sec:arquitectura}
 
-% TODO: Clean Architecture: capas, puertos y adaptadores.
+\subsection{Visión general}
 
-\section{Modelo de dominio}
-\label{sec:dis-dominio}
+SetlistGen es una aplicación que se ejecuta íntegramente en el equipo del \acs{dj}. Sus bloques funcionales se corresponden con los tres pasos del flujo del \acs{dj} (analizar su biblioteca, generar un setlist y editarlo y guardarlo) y se organizan en cinco componentes, más una librería externa de análisis musical. La figura~\ref{fig:componentes} los muestra con las interfaces que los comunican, y la tabla~\ref{tab:componentes} resume la responsabilidad de cada uno.
 
-% TODO: entidades y reglas.
+\figDiagrama{componentes}{Diagrama de componentes de SetlistGen.}{fig:componentes}
 
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}}
+\caption{Componentes del sistema.}\label{tab:componentes}\\
+\toprule \textbf{Componente} & \textbf{Responsabilidad} & \textbf{Ofrece} & \textbf{Requiere} \\ \midrule \endfirsthead
+\toprule \textbf{Componente} & \textbf{Responsabilidad} & \textbf{Ofrece} & \textbf{Requiere} \\ \midrule \endhead
+\bottomrule \endlastfoot
+Interfaz de Usuario & Interacción del \acs{dj} en los tres pasos del flujo, sin reglas de negocio. El formato (escritorio o web local) está por decidir. & --- & \texttt{IAnalisis}, \texttt{IGeneracion}, \texttt{IExportacion} \\
+Analizador de Bibliotecas & Estadísticas previas de una carpeta, extracción de metadatos y análisis de \acs{bpm} y tonalidad. Omite las pistas ya analizadas consultando la base de datos. & \texttt{IAnalisis} & \texttt{IRepositorio}, \texttt{IAnalizadorMIR} \\
+Generador de Setlists & Selección y ordenación de pistas según los parámetros del \acs{dj}, y edición del resultado. & \texttt{IGeneracion} & \texttt{IRepositorio} \\
+Persistencia & Almacenamiento de cuentas, bibliotecas, pistas y setlists en SQLite. Solo rutas y descriptores. & \texttt{IRepositorio} & SQLite \\
+Exportación (opcional) & Copia en carpeta o lista \texttt{.m3u8} de un setlist guardado. & \texttt{IExportacion} & \texttt{IRepositorio} \\
+Motor \acs{mir} (externo) & Librería de análisis musical que estima \acs{bpm} y tonalidad. & \texttt{IAnalizadorMIR} & --- \\
+\end{longtable}
+\endgroup
+
+\subsection{Clean Architecture y regla de dependencia}
+\label{sec:clean}
+
+El sistema sigue los principios de Clean Architecture~\cite{martin2017clean}: el código se organiza en capas concéntricas en las que las dependencias apuntan siempre hacia el dominio, de modo que las reglas de negocio no conocen los detalles tecnológicos (base de datos, librerías de audio, interfaz). La alternativa de una arquitectura en capas tradicional, más sencilla, acopla la lógica a la persistencia y dificulta tanto sustituir un componente como probarlo de forma aislada; en la evaluación multicriterio de la decisión (\acs{adr}-002) la arquitectura limpia obtuvo 118 puntos frente a 74 de la arquitectura en capas y 36 del monolito. La tabla~\ref{tab:capas} recoge las reglas de dependencia.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Capas y reglas de dependencia.}\label{tab:capas}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.18\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.44\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Capa} & \textbf{Puede importar} & \textbf{No puede importar} \\ \midrule
+Dominio & Biblioteca estándar de Python & Aplicación, infraestructura, presentación, librerías de audio, de base de datos o de interfaz \\
+Aplicación & Dominio & Infraestructura, presentación y librerías externas \\
+Infraestructura & Aplicación, dominio y librerías externas & Presentación \\
+Presentación & Aplicación y, solo para mostrar, dominio & Infraestructura \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+Esta regla hace posible dos requisitos no funcionales. La sustituibilidad del motor de análisis y del almacenamiento (RNF-10) se obtiene porque la aplicación depende de interfaces y no de implementaciones, y la facilidad de prueba, porque el dominio y los casos de uso se pueden ejecutar con dobles de esas interfaces, sin audio ni base de datos reales. La comprobación de la regla se automatizará en integración continua, todavía no implantada porque requiere que exista código sobre el que ejecutarse.
+
+\subsection{Puertos y adaptadores}
+
+Las dependencias externas volátiles se acceden mediante puertos: interfaces definidas en la capa de aplicación que la infraestructura implementa mediante adaptadores. Se definen únicamente para las dependencias que pueden cambiar, para evitar el riesgo de sobreingeniería que conlleva esta arquitectura. La tabla~\ref{tab:puertos} los enumera.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Puertos y adaptadores previstos.}\label{tab:puertos}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Puerto} & \textbf{Responsabilidad} & \textbf{Adaptadores} \\ \midrule
+\texttt{IRepositorio} & Guardar y consultar cuentas, bibliotecas, pistas y setlists & Repositorios SQLite \\
+\texttt{IAnalizadorMIR} & Estimar el \acs{bpm} y la tonalidad de un fichero de audio & Essentia (candidato principal), librosa \\
+\texttt{IExportacion} & Exportar un setlist guardado & Copia en carpeta, lista \texttt{.m3u8} \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+Las interfaces \texttt{IAnalisis} y \texttt{IGeneracion} de la figura~\ref{fig:componentes} no son puertos de salida, sino la frontera entre la interfaz de usuario y los casos de uso. Que el motor de análisis esté detrás de una interfaz es la decisión central de \acs{adr}-003: permite comparar librerías con los mismos datos, sustituirlas si resultan incompatibles por instalación o licencia, y registrar en cada pista qué motor produjo sus descriptores (columna \texttt{motor\_\allowbreak{}mir}, sección~\ref{sec:diccionario}).
+
+\subsection{Reglas de negocio en el dominio}
+\label{sec:dominio}
+
+Las reglas que definen el problema musical residen en el dominio, no en la interfaz ni en la base de datos, y solo usan la biblioteca estándar. Son las siguientes.
+
+\paragraph{Rueda Camelot.}
+Las 24 tonalidades se corresponden de forma biyectiva con los códigos del 1 al 12 con letra A (menor) o B (mayor) (sección~3.4). El dominio deriva el código a partir de la tonalidad y calcula la distancia circular entre dos números, $d(n_1,n_2)=\min\bigl(|n_1-n_2|,\,12-|n_1-n_2|\bigr)$.
+
+\paragraph{Compatibilidad armónica.}
+Cada preset elegido por el \acs{dj} define el conjunto de movimientos permitidos entre pistas consecutivas. El preset \emph{Estricta} admite el mismo código, $\pm 1$ con la misma letra o el mismo número con la letra opuesta (tonalidad relativa). El preset \emph{Energética} añade el salto de $+2$ con la misma letra. La compatibilidad no es transitiva: se evalúa solo entre pistas consecutivas.
+
+\paragraph{Restricciones y coste del setlist.}
+Un setlist válido no repite pistas, mantiene el \acs{bpm} de todas ellas dentro del rango fijado, hace compatibles todas sus transiciones y suma una duración dentro de la tolerancia. Entre los setlists válidos se prefiere el de menor coste de transición. Su formulación completa se presenta en la sección~\ref{sec:generador}.
+
+\paragraph{Estado de las pistas.}
+Solo las pistas disponibles y con \acs{bpm} y tonalidad válidos son candidatas. Las fallidas se excluyen y las no disponibles se conservan (sección~\ref{sec:estados-pista}).
+
+\subsection{Organización del código}
+
+La estructura de paquetes refleja las capas y permite comprobar la regla de dependencia por directorios.
+
+\begingroup\footnotesize\begin{verbatim}
+src/setlistgen/
+|-- domain/            Entidades y reglas de negocio
+|-- application/
+|   |-- use_cases/     Acciones del DJ
+|   `-- ports/         Interfaces (repositorio, analizador MIR)
+|-- infrastructure/
+|   |-- analysis/      Adaptador del motor MIR
+|   |-- persistence/   Esquema SQLite (schema.sql) y repositorios
+|   `-- export/        Exportación opcional
+`-- presentation/      Interfaz de usuario
+tests/
+`-- persistence/       Pruebas de integración del esquema SQLite
+\end{verbatim}
+\normalsize
+\normalsize\endgroup
+
+\normalsize
+En el momento de redactar esta memoria, la parte implementada es el esquema físico de la base de datos y su batería de pruebas; el dominio, los casos de uso, el adaptador de análisis y la interfaz se implementarán tras la validación del diseño.
+
+\subsection{Decisiones de arquitectura}
+
+Las decisiones relevantes se registran mediante registros de decisión arquitectónica (\acs{adr}) y se recogen en el apéndice~\ref{ap:documentacion}; la gestión del proceso se describe en la sección~\ref{sec:met-adr}. La tabla~\ref{tab:adr} resume las diez decisiones y su estado.
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.11\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.55\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}}
+\caption{Registro resumido de decisiones arquitectónicas.}\label{tab:adr}\\
+\toprule \textbf{\acs{adr}} & \textbf{Decisión y justificación} & \textbf{Estado} \\ \midrule \endfirsthead
+\toprule \textbf{\acs{adr}} & \textbf{Decisión y justificación} & \textbf{Estado} \\ \midrule \endhead
+\bottomrule \endlastfoot
+001 & Ejecución local en el equipo del \acs{dj}. Acceso directo a los ficheros y sin servicios externos. & Simplificado; formato de la interfaz por decidir \\
+002 & Clean Architecture con puertos y adaptadores (sección~\ref{sec:clean}). & Aceptado \\
+003 & Motor de análisis tras una interfaz. Essentia como candidato principal y librosa para comparar. & Aceptado; librería pendiente de la prueba de concepto \\
+004 & SQLite en un único fichero, con solo rutas y descriptores. & Aceptado; esquema cerrado (sección~\ref{sec:modelo-datos}) \\
+005 & Generación como problema de satisfacción de restricciones con función de coste. & Aceptado; alcance reducido \\
+006 & Exportación opcional mediante copia en carpeta o lista \texttt{.m3u8}. Rekordbox no importa XML. & Propuesto (ampliación opcional) \\
+007 & Licencia MIT con dependencias permisivas en el núcleo. & Simplificado \\
+008 & Python como lenguaje. Interfaz por decidir. Instalación desde el código fuente. & Simplificado \\
+009 & Validación sobre una muestra de la biblioteca del autor frente a los valores de Rekordbox. & Simplificado \\
+010 & Identificación de pistas por ruta, tamaño y fecha de modificación. & Simplificado \\
+\end{longtable}
+\endgroup
+
+% =====================================================================================
 \section{Modelo de datos}
-\label{sec:dis-datos}
+\label{sec:modelo-datos}
 
-% TODO: diagrama entidad-relación.
+\subsection{Principios de diseño}
 
+La persistencia utiliza SQLite como único almacén, en coherencia con una aplicación local de un solo usuario por equipo que debe instalarse con el mínimo esfuerzo y dar integridad transaccional (\acs{adr}-004). El diseño parte de un esquema conceptual de cuatro entidades acordado con el tutor y lo traduce a un modelo relacional de seis tablas. Se rige por los siguientes principios.
+
+\begin{itemize}
+  \item \textbf{Persistencia ligera.} Solo se guardan la ruta local de cada pista y sus descriptores; nunca ficheros de audio (RNF-08).
+  \item \textbf{Aislamiento entre cuentas.} Cada \acs{dj} tiene sus propias bibliotecas, pistas y setlists. Una pista se identifica por la pareja (cuenta, ruta), de modo que dos cuentas pueden registrar la misma carpeta sin compartir filas (RF-01, RNF-12).
+  \item \textbf{Pistas nunca borradas.} Una pista cuyo fichero desaparece pasa a estado no disponible, para no romper los setlists guardados que la contienen (RF-07, RF-20).
+  \item \textbf{Trazabilidad del análisis.} Cada pista registra el motor y la fecha de su análisis, necesarios para interpretar la validación de exactitud (RNF-02, RNF-03).
+  \item \textbf{\acs{bpm} decimal.} El tempo se almacena como número real, sin redondeo a entero (RF-05).
+  \item \textbf{Setlist por referencias.} Un setlist guarda referencias a pistas y su orden, sin copiar descriptores. La duración total y las transiciones se calculan al mostrarlo (RF-19).
+  \item \textbf{Datos derivados no almacenados.} El código Camelot es una columna generada a partir de la tonalidad y la duración total se calcula.
+\end{itemize}
+
+\paragraph{Evolución del diseño.}
+Una primera aproximación al modelo, con una especificación de dominio detallada, múltiples resultados de análisis por pista y evaluación persistente de transiciones, llegó a modelar veinte tablas. La revisión con el tutor concluyó que era desproporcionada para el alcance y el plazo del trabajo, y el modelo se rehízo desde los requisitos hasta las seis tablas actuales. Los conceptos que no entraron (varios motores por pista, histórico de importaciones, instantáneas de transiciones, evaluación de referencias dentro de la base) quedan fuera por decisión explícita y se recogen como posibles ampliaciones.
+
+\subsection{Modelo entidad-relación}
+\label{sec:mer}
+
+El modelo conceptual se expresa en la notación de Chen~\cite{chen1976er} (figura~\ref{fig:modelo-er}): las entidades se representan con rectángulos, las relaciones con rombos y los atributos con elipses. Los atributos subrayados son las claves, la elipse discontinua indica un atributo derivado y la línea doble una participación total.
+
+\figDiagrama{modelo-er}{Modelo entidad-relación de SetlistGen (notación de Chen).}{fig:modelo-er}
+
+El modelo tiene cuatro entidades, \textbf{\acs{dj}}, \textbf{Biblioteca}, \textbf{Pista} y \textbf{Setlist}, y cinco relaciones (tabla~\ref{tab:relaciones}). \texttt{Posee} (\acs{dj}--Pista) completa las cuatro relaciones del esquema inicial: refleja que una pista se identifica junto con la cuenta que la posee. La relación \texttt{Pertenece\_a\_Setlist} lleva el atributo propio \texttt{orden}, que ocupa la posición de la pista dentro del setlist.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Relaciones del modelo entidad-relación.}\label{tab:relaciones}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}c>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Relación} & \textbf{Entidades} & \textbf{Card.} & \textbf{Participación} \\ \midrule
+Tiene\_Biblioteca & \acs{dj}--Biblioteca & 1:N & \acs{dj} parcial; Biblioteca total \\
+Posee & \acs{dj}--Pista & 1:N & \acs{dj} parcial; Pista total \\
+Contiene & Biblioteca--Pista & N:M & Biblioteca parcial; Pista total \\
+Pertenece\_a\_Setlist & Pista--Setlist & N:M & Pista parcial; Setlist total \\
+Pertenece\_a\_DJ & Setlist--\acs{dj} & N:1 & Setlist total; \acs{dj} parcial \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+Un \acs{dj} recién registrado todavía no tiene bibliotecas, por lo que su participación en \texttt{Tiene\_Biblioteca} es parcial, y todo setlist guardado contiene al menos una pista. Además, el modelo impone restricciones semánticas: una pista solo puede formar parte de bibliotecas y setlists de su propietario, un setlist no contiene la misma pista dos veces y su orden es 1..N sin huecos.
+
+\subsection{Paso al modelo relacional}
+\label{sec:relacional}
+
+El modelo relacional~\cite{codd1970relational} se obtiene aplicando las reglas habituales de transformación (tabla~\ref{tab:transformacion}) y se muestra en la figura~\ref{fig:modelo-relacional}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Reglas de transformación del modelo entidad-relación al modelo relacional.}\label{tab:transformacion}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.60\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Elemento del modelo ER} & \textbf{Resultado relacional} \\ \midrule
+Entidad & Una tabla con su identificador como clave primaria \\
+Relación 1:N (\texttt{Tiene\_Biblioteca}, \texttt{Posee}, \texttt{Pertenece\_a\_DJ}) & Clave foránea \texttt{dj\_\allowbreak{}id} en el lado N (\texttt{biblioteca}, \texttt{pista}, \texttt{setlist}) \\
+Relación N:M (\texttt{Contiene}) & Tabla asociativa \texttt{biblioteca\_\allowbreak{}pista} con clave primaria compuesta (\texttt{biblioteca\_\allowbreak{}id}, \texttt{pista\_\allowbreak{}id}) \\
+Relación N:M con atributo (\texttt{Pertenece\_a\_Setlist}) & Tabla asociativa \texttt{setlist\_\allowbreak{}pista} con clave primaria compuesta (\texttt{setlist\_\allowbreak{}id}, \texttt{pista\_\allowbreak{}id}) y el atributo \texttt{orden} \\
+Atributo derivado (código Camelot) & Columna generada a partir de \texttt{tonalidad} \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+\figDiagrama{modelo-relacional}{Modelo relacional de SetlistGen: seis tablas.}{fig:modelo-relacional}
+
+Los esquemas de relación resultantes son los siguientes. Las claves primarias van marcadas con un asterisco; \texttt{FK} indica clave foránea y \texttt{UK} clave candidata.
+
+\begingroup\footnotesize\begin{verbatim}
+dj(*id, usuario [UK], password_hash, fecha_creacion)
+
+biblioteca(*id, dj_id [FK dj], nombre, ruta_raiz,
+           fecha_creacion, fecha_ultima_actualizacion)
+    UK (dj_id, ruta_raiz)
+
+pista(*id, dj_id [FK dj], ruta_local, titulo, artista,
+      duracion_seg, genero, bpm, tonalidad, codigo_camelot [generada],
+      tamano_bytes, fecha_modificacion_archivo, estado, motivo_fallo,
+      motor_mir, fecha_analisis)
+    UK (dj_id, ruta_local)
+
+biblioteca_pista(*biblioteca_id [FK biblioteca], *pista_id [FK pista])
+
+setlist(*id, dj_id [FK dj], nombre, fecha_creacion, fecha_modificacion,
+        duracion_objetivo_seg, tolerancia_pct, bpm_min, bpm_max,
+        preset_camelot, semilla)
+    UK (dj_id, nombre)
+
+setlist_pista(*setlist_id [FK setlist], *pista_id [FK pista], orden)
+    UK (setlist_id, orden)
+\end{verbatim}
+\normalsize
+\normalsize\endgroup
+
+\clearpage
+\subsection{Normalización}
+
+Todas las relaciones cumplen la tercera forma normal (tabla~\ref{tab:normalizacion}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Justificación de la normalización.}\label{tab:normalizacion}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.86\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Forma} & \textbf{Justificación} \\ \midrule
+1FN & Todos los atributos son atómicos. No hay listas ni grupos repetidos. \\
+2FN & En las tablas asociativas, \texttt{orden} depende de la clave completa. \texttt{biblioteca\_\allowbreak{}pista} no tiene atributos no clave. \\
+3FN & No hay dependencias transitivas entre atributos almacenados. La única dependencia funcional entre atributos, de \texttt{tonalidad} a \texttt{codigo\_\allowbreak{}camelot}, se resuelve con una columna generada que mantiene la propia base de datos y que no puede divergir. La duración total de un setlist, que se deduce de sus pistas, no se almacena. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+\subsection{Diccionario de datos}
+\label{sec:diccionario}
+
+Los tipos son los de SQLite. Las fechas se guardan como texto ISO 8601 en UTC con formato fijo, lo que permite compararlas como cadenas; las claves son enteros asignados por la propia base de datos. Las tablas~\ref{tab:dic-dj} a~\ref{tab:dic-setlistpista} describen cada una de las seis tablas.
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla \texttt{dj}.}\label{tab:dic-dj}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{id} & INTEGER & Clave primaria & Identificador de la cuenta. \\
+\texttt{usuario} & TEXT & Único sin distinguir mayúsculas; no vacío & Nombre de usuario. \\
+\texttt{password\_\allowbreak{}hash} & TEXT & No vacío & \emph{Hash} con sal y parámetros; nunca la contraseña. \\
+\texttt{fecha\_\allowbreak{}creacion} & TEXT & Obligatoria & Alta de la cuenta. \\
+\end{longtable}
+\endgroup
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla \texttt{biblioteca}.}\label{tab:dic-biblioteca}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{id} & INTEGER & Clave primaria & Identificador. \\
+\texttt{dj\_\allowbreak{}id} & INTEGER & Clave foránea a \texttt{dj} (\texttt{CASCADE}); inmodificable & Propietario. \\
+\texttt{nombre} & TEXT & No vacío & Nombre visible. \\
+\texttt{ruta\_\allowbreak{}raiz} & TEXT & Única con \texttt{dj\_\allowbreak{}id}; no vacía & Carpeta raíz de la biblioteca. \\
+\texttt{fecha\_\allowbreak{}creacion} & TEXT & Obligatoria & Primer registro. \\
+\texttt{fecha\_\allowbreak{}ultima\_\allowbreak{}actualizacion} & TEXT & $\geq$ \texttt{fecha\_\allowbreak{}creacion} & Último procesamiento o actualización. \\
+\end{longtable}
+\endgroup
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla \texttt{pista}.}\label{tab:dic-pista}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{id} & INTEGER & Clave primaria & Identificador. \\
+\texttt{dj\_\allowbreak{}id} & INTEGER & Clave foránea a \texttt{dj} (\texttt{CASCADE}); inmodificable & Propietario. \\
+\texttt{ruta\_\allowbreak{}local} & TEXT & Única con \texttt{dj\_\allowbreak{}id}; no vacía & Ruta absoluta del fichero, en forma canónica (separador único, Unicode NFC). \\
+\texttt{titulo, artista, genero} & TEXT & Admiten nulo & Metadatos leídos de las etiquetas. \\
+\texttt{duracion\_\allowbreak{}seg} & REAL & $> 0$; obligatoria salvo en pistas fallidas & Duración (de la etiqueta o, si falta, del audio). \\
+\texttt{bpm} & REAL & $> 0$; obligatorio salvo en fallidas & Tempo, con 2 decimales. \\
+\texttt{tonalidad} & TEXT & Una de 24 notaciones; obligatoria salvo en fallidas & Tonalidad normalizada (tabla~\ref{tab:camelot}). \\
+\texttt{codigo\_\allowbreak{}camelot} & TEXT & Columna generada; no se escribe & Derivada de \texttt{tonalidad}. \\
+\texttt{tamano\_\allowbreak{}bytes} & INTEGER & $\geq 0$ & Para detectar cambios en el fichero. \\
+\texttt{fecha\_\allowbreak{}modificacion\_\allowbreak{}archivo} & INTEGER & Obligatoria & Marca de modificación del fichero en nanosegundos. \\
+\texttt{estado} & TEXT & \texttt{disponible}, \texttt{no\_disponible} o \texttt{fallida} & Estado de la pista (sección~\ref{sec:estados-pista}). \\
+\texttt{motivo\_\allowbreak{}fallo} & TEXT & No nulo si y solo si el estado es \texttt{fallida} & Causa del fallo. \\
+\texttt{motor\_\allowbreak{}mir} & TEXT & No vacío; obligatorio salvo en fallidas & Motor y versión que produjeron el análisis. \\
+\texttt{fecha\_\allowbreak{}analisis} & TEXT & Obligatoria salvo en fallidas & Fecha del último análisis. \\
+\end{longtable}
+\endgroup
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla asociativa \texttt{biblioteca\_\allowbreak{}pista}.}\label{tab:dic-bibpista}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{biblioteca\_\allowbreak{}id} & INTEGER & Clave primaria y foránea a \texttt{biblioteca} (\texttt{CASCADE}) & Biblioteca. \\
+\texttt{pista\_\allowbreak{}id} & INTEGER & Clave primaria y foránea a \texttt{pista} (\texttt{CASCADE}) & Pista. Debe ser del mismo \acs{dj} que la biblioteca (\emph{trigger}). \\
+\end{longtable}
+\endgroup
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla \texttt{setlist}.}\label{tab:dic-setlist}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{id} & INTEGER & Clave primaria & Identificador. \\
+\texttt{dj\_\allowbreak{}id} & INTEGER & Clave foránea a \texttt{dj} (\texttt{CASCADE}); inmodificable & Propietario. \\
+\texttt{nombre} & TEXT & Único con \texttt{dj\_\allowbreak{}id}; no vacío & Nombre del setlist. \\
+\texttt{fecha\_\allowbreak{}creacion, fecha\_\allowbreak{}modificacion} & TEXT & La modificación es $\geq$ la creación & Fechas de creación y de última modificación. \\
+\texttt{duracion\_\allowbreak{}objetivo\_\allowbreak{}seg} & REAL & $> 0$ & Duración objetivo. \\
+\texttt{tolerancia\_\allowbreak{}pct} & REAL & $\geq 0$ y $< 100$; por defecto 5 & Tolerancia de duración. \\
+\texttt{bpm\_\allowbreak{}min, bpm\_\allowbreak{}max} & REAL & \texttt{bpm\_\allowbreak{}min} $> 0$ y \texttt{bpm\_\allowbreak{}max} $\geq$ \texttt{bpm\_\allowbreak{}min} & Rango de \acs{bpm}. \\
+\texttt{preset\_\allowbreak{}camelot} & TEXT & \texttt{estricta} o \texttt{energetica} & Compatibilidad armónica elegida. \\
+\texttt{semilla} & INTEGER & $\geq 0$ & Semilla de la generación. \\
+\end{longtable}
+\endgroup
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.27\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.14\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.26\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Diccionario de datos: tabla asociativa \texttt{setlist\_\allowbreak{}pista}.}\label{tab:dic-setlistpista}\\
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endfirsthead
+\toprule \textbf{Columna} & \textbf{Tipo} & \textbf{Restricciones} & \textbf{Descripción} \\ \midrule \endhead
+\bottomrule \endlastfoot
+\texttt{setlist\_\allowbreak{}id} & INTEGER & Clave primaria y foránea a \texttt{setlist} (\texttt{CASCADE}) & Setlist. \\
+\texttt{pista\_\allowbreak{}id} & INTEGER & Clave primaria y foránea a \texttt{pista} (\texttt{RESTRICT}) & Pista. Una pista usada en un setlist no se borra. Mismo \acs{dj} que el setlist (\emph{trigger}). \\
+\texttt{orden} & INTEGER & $\geq 1$; único con \texttt{setlist\_\allowbreak{}id} & Posición de la pista, de 1 a $N$. \\
+\end{longtable}
+\endgroup
+
+\subsection{Integridad y aislamiento entre cuentas}
+\label{sec:integridad}
+
+La mayor parte de los invariantes se imponen en la propia base de datos, de modo que un estado inválido no pueda almacenarse aunque falle el código de la aplicación. La tabla~\ref{tab:integridad} indica el mecanismo usado para cada restricción.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mecanismos de integridad del esquema.}\label{tab:integridad}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.50\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.50\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Restricción} & \textbf{Mecanismo} \\ \midrule
+Unicidad de usuario, de ruta por cuenta, de nombre de setlist por cuenta y de posición en un setlist & \texttt{UNIQUE} \\
+Valores válidos de estado, tonalidad y preset; rangos numéricos & \texttt{CHECK} \\
+Coherencia entre estado, motivo de fallo y descriptores & \texttt{CHECK} \\
+Integridad referencial y política de borrado & Claves foráneas con \texttt{foreign\_\allowbreak{}keys = ON} \\
+Una pista, biblioteca o setlist no cambia de propietario; pista y biblioteca (o setlist) son del mismo \acs{dj} & \emph{Triggers} \\
+Cada pista pertenece a alguna biblioteca; un setlist guardado no está vacío; posiciones contiguas 1..N; una pista fallida no entra en un setlist; ruta en forma canónica & Aplicación, cubierto por pruebas \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+\paragraph{Política de borrado.}
+Las tablas hijas de una composición se borran con su raíz (\texttt{CASCADE}): borrar un setlist elimina sus entradas pero no las pistas, borrar una biblioteca elimina sus vínculos pero no las pistas, pero ninguna de las dos operaciones borra pistas. En cambio, la referencia de \texttt{setlist\_\allowbreak{}pista} a \texttt{pista} es \texttt{RESTRICT}: una pista usada en un setlist no puede borrarse. Junto con el estado «no disponible», esto garantiza que un setlist guardado nunca pierde pistas en silencio.
+
+\paragraph{Aislamiento entre cuentas.}
+RNF-12 exige que ninguna cuenta acceda a datos de otra. Con tablas asociativas en tercera forma normal, nada impedía a nivel de esquema relacionar una pista de un \acs{dj} con la biblioteca o el setlist de otro. La alternativa de añadir \texttt{dj\_\allowbreak{}id} a las tablas asociativas y reforzarlo con claves foráneas compuestas lo resuelve, pero introduce una columna redundante y rompe la normalización. Se optó por mantener el esquema normalizado e imponer la regla con \emph{triggers}~\cite{sqlite-triggers}: dos de inserción, que rechazan vincular una pista a una biblioteca o setlist de otro \acs{dj}, y tres que impiden modificar \texttt{dj\_\allowbreak{}id} en \texttt{pista}, \texttt{biblioteca} y \texttt{setlist}. Por ejemplo, el de inserción en \texttt{setlist\_\allowbreak{}pista} es:
+
+\begingroup\footnotesize\begin{verbatim}
+CREATE TRIGGER trg_setlist_pista_mismo_dj
+BEFORE INSERT ON setlist_pista
+WHEN (SELECT dj_id FROM setlist WHERE id = NEW.setlist_id)
+     IS NOT (SELECT dj_id FROM pista WHERE id = NEW.pista_id)
+BEGIN
+    SELECT RAISE(ABORT, 'El setlist y la pista pertenecen a DJ distintos');
+END;
+\end{verbatim}
+\normalsize
+\normalsize\endgroup
+
+Las consultas de la aplicación, además, filtran siempre por la cuenta activa (sección~\ref{sec:consultas-indices}).
+
+\paragraph{Columna generada y notación de tonalidad.}
+El código Camelot se deriva de la tonalidad y no puede divergir de ella porque lo calcula la base de datos mediante una columna generada y almacenada~\cite{sqlite-gencol}. Para que la derivación sea una simple correspondencia, el adaptador del motor de análisis normaliza la salida de cada librería a una notación fija de 24 tonalidades (solo sostenidos; \texttt{m} indica modo menor), y la columna \texttt{tonalidad} solo admite esos valores. La tabla~\ref{tab:camelot} recoge la correspondencia.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Correspondencia entre código Camelot y tonalidad normalizada.}\label{tab:camelot}
+\begin{tabular}{ccc@{\hspace{1.5cm}}ccc}
+\toprule
+\textbf{Nº} & \textbf{A (menor)} & \textbf{B (mayor)} & \textbf{Nº} & \textbf{A (menor)} & \textbf{B (mayor)} \\ \midrule
+1 & G\#m & B & 7 & Dm & F \\
+2 & D\#m & F\# & 8 & Am & C \\
+3 & A\#m & C\# & 9 & Em & G \\
+4 & Fm & G\# & 10 & Bm & D \\
+5 & Cm & D\# & 11 & F\#m & A \\
+6 & Gm & A\# & 12 & C\#m & E \\
+\bottomrule
+\end{tabular}
+\normalsize
+\normalsize
+\end{table}
+\normalsize
+\normalsize
+
+\subsection{Ciclo de estados de la pista}
+\label{sec:estados-pista}
+
+El estado de una pista resume su situación respecto al fichero y al análisis. Se almacena en una única columna, con tres valores: \texttt{disponible}, \texttt{no\_\allowbreak{}disponible} y \texttt{fallida}. La tabla~\ref{tab:estados} recoge las transiciones que provocan el procesamiento y la actualización de una biblioteca.
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}}
+\caption{Transiciones de estado de una pista.}\label{tab:estados}\\
+\toprule \textbf{Estado actual} & \textbf{Evento} & \textbf{Nuevo estado} \\ \midrule \endfirsthead
+\toprule \textbf{Estado actual} & \textbf{Evento} & \textbf{Nuevo estado} \\ \midrule \endhead
+\bottomrule \endlastfoot
+(nueva) & Análisis correcto & \texttt{disponible} \\
+(nueva) & Fichero ilegible o el motor no devuelve \acs{bpm} o tonalidad & \texttt{fallida}, con su motivo \\
+\texttt{disponible} & Sin cambios & \texttt{disponible} \\
+\texttt{disponible} & Fichero modificado y reanálisis correcto & \texttt{disponible}, con descriptores actualizados \\
+\texttt{disponible} & Fichero modificado y reanálisis fallido & \texttt{fallida} \\
+\texttt{disponible} & Fichero no encontrado & \texttt{no\_\allowbreak{}disponible} \\
+\texttt{no\_\allowbreak{}disponible} & Reaparece con el mismo tamaño y fecha & \texttt{disponible}, sin reanalizar \\
+\texttt{no\_\allowbreak{}disponible} & Reaparece modificado & Reanálisis: \texttt{disponible} o \texttt{fallida} \\
+\texttt{fallida} & Sin cambios & \texttt{fallida}, sin reanalizar \\
+\texttt{fallida} & Fichero modificado & Reanálisis: \texttt{disponible} o \texttt{fallida} \\
+\texttt{fallida} & Fichero no encontrado & \texttt{fallida}, sin cambio \\
+\end{longtable}
+\endgroup
+
+Un fichero movido o renombrado es, por diseño, una pista nueva: la identificación por ruta, tamaño y fecha es deliberadamente simple, y su coste es que la pista antigua queda no disponible y la nueva se analiza de nuevo. Al pasar de fallida a disponible, el motivo de fallo se anula; la restricción que vincula ambos lo exige. Para insertar o actualizar una pista se usa siempre una sentencia de inserción con resolución de conflicto por actualización, nunca el reemplazo: este último borraría la fila antigua y, si la pista estuviera en un setlist, la clave foránea lo impediría o dejaría vínculos rotos.
+
+\subsection{Consultas críticas e índices}
+\label{sec:consultas-indices}
+
+El diseño identifica diecinueve consultas críticas (Q-01 a Q-19), una o varias por caso de uso, y asigna a cada una el índice que evita recorrer las tablas completas. La tabla~\ref{tab:consultas} las resume. Todas filtran por la cuenta activa o parten de una fila ya filtrada por ella.
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.42\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-2\tabcolsep\relax}}
+\caption{Consultas críticas y su índice.}\label{tab:consultas}\\
+\toprule \textbf{ID} & \textbf{Operación} & \textbf{CU} & \textbf{Índice previsto} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Operación} & \textbf{CU} & \textbf{Índice previsto} \\ \midrule \endhead
+\bottomrule \endlastfoot
+Q-01, Q-02 & Inicio de sesión y registro & 01 & Índice de la clave única de usuario \\
+Q-03 & Registrar una biblioteca & 02 & Clave única (cuenta, ruta raíz) \\
+Q-04 & Cargar las pistas conocidas de la cuenta & 02, 03 & Clave única (cuenta, ruta) \\
+Q-05 & Insertar o actualizar una pista & 02, 03 & Clave única (cuenta, ruta) \\
+Q-06, Q-07 & Vincular pistas y consultar las de una biblioteca & 02, 03 & Clave primaria de \texttt{biblioteca\_\allowbreak{}pista} \\
+Q-08, Q-09 & Marcar no disponible, reactivar y cerrar la actualización & 03 & Clave primaria \\
+Q-10 & Bibliotecas con recuentos & 03 & Clave única (cuenta, ruta raíz) \\
+Q-11, Q-12 & Pistas candidatas para generar & 04 & \texttt{ix\_\allowbreak{}pista\_\allowbreak{}candidatas} \\
+Q-13 & Buscar pistas para añadir a mano & 05 & \texttt{ix\_\allowbreak{}pista\_\allowbreak{}candidatas} (acota por cuenta y estado) \\
+Q-14 & ¿Existe ya un setlist con ese nombre? & 06 & Clave única (cuenta, nombre) \\
+Q-15, Q-16 & Guardar y actualizar un setlist & 06 & Claves primarias \\
+Q-17 & Lista de setlists con recuento y duración & 07 & \texttt{ix\_\allowbreak{}setlist\_\allowbreak{}dj\_\allowbreak{}fecha} \\
+Q-18 & Abrir un setlist con el estado de sus pistas & 07 & Clave primaria de \texttt{setlist\_\allowbreak{}pista} y orden \\
+Q-19 & Eliminar un setlist & 07 & Clave primaria \\
+\end{longtable}
+\endgroup
+
+Más allá de los índices que SQLite crea para las claves y restricciones de unicidad, el esquema define tres índices propios: \texttt{ix\_\allowbreak{}pista\_\allowbreak{}candidatas} sobre (cuenta, estado, \acs{bpm}), que sirve la generación, la búsqueda y los recuentos por estado; \texttt{ix\_\allowbreak{}setlist\_\allowbreak{}dj\_\allowbreak{}fecha} sobre (cuenta, fecha de modificación), que da la lista de setlists ordenada sin ordenar aparte; e \texttt{ix\_\allowbreak{}setlist\_\allowbreak{}pista\_\allowbreak{}rev} sobre la pista de \texttt{setlist\_\allowbreak{}pista}, que acelera la comprobación de la restricción de borrado. Esta última es la única cuyo uso no es directo. El análisis del plan de ejecución~\cite{sqlite-eqp,sqlite-planner} llevó a reescribir dos consultas: Q-10 y Q-17, que inicialmente combinaban \texttt{JOIN} y \texttt{GROUP BY}, recorrían las tablas de bibliotecas y de setlists enteras; se sustituyeron por subconsultas correlacionadas que permiten usar el índice (sección~\ref{sec:pruebas-persistencia}). Como ejemplo, la consulta de pistas candidatas y la de setlists guardados quedan así:
+
+\begingroup\footnotesize\begin{verbatim}
+-- Q-11: Pistas candidatas (todas las bibliotecas de la cuenta)
+SELECT id, bpm, codigo_camelot, duracion_seg
+FROM pista
+WHERE dj_id = :dj AND estado = 'disponible'
+  AND bpm BETWEEN :bpm_min AND :bpm_max;
+
+-- Q-17: Setlists guardados con recuento y duración total (calculada)
+SELECT s.id, s.nombre, s.fecha_modificacion,
+       (SELECT COUNT(*) FROM setlist_pista sp
+         WHERE sp.setlist_id = s.id) AS n_pistas,
+       (SELECT SUM(p.duracion_seg) FROM setlist_pista sp
+          JOIN pista p ON p.id = sp.pista_id
+         WHERE sp.setlist_id = s.id) AS duracion_total_seg
+FROM setlist s
+WHERE s.dj_id = :dj
+ORDER BY s.fecha_modificacion DESC;
+\end{verbatim}
+\normalsize
+\normalsize\endgroup
+
+\subsection{Decisiones y límites del modelo}
+
+\begin{itemize}
+  \item El esquema requiere SQLite 3.31 o superior, por las columnas generadas~\cite{sqlite-gencol}. La aplicación comprobará la versión al arrancar, porque la que incluye Python depende del sistema.
+  \item Las claves foráneas no están activas por defecto en SQLite~\cite{sqlite-fk}: cada conexión debe activarlas.
+  \item La fecha de modificación de un fichero se guarda en nanosegundos, pero su resolución real depende del sistema de ficheros; la comparación por igualdad podría marcar como modificado un fichero que no lo está. Se comprobará al implementar el escáner.
+  \item Un fichero movido o renombrado se trata como pista nueva (sección~\ref{sec:estados-pista}).
+  \item No hay casos de uso de borrado de bibliotecas ni de cuentas. Borrar una cuenta elimina en cascada todo su contenido; este comportamiento se ha verificado en SQLite 3.45.1 (sección~\ref{sec:pruebas-persistencia}) y debe confirmarse en otras versiones.
+  \item La ordenación por título distingue mayúsculas y no trata las tildes; se decidirá una colación propia al implementar la consulta.
+\end{itemize}
+
+% =====================================================================================
 \section{Diseño del motor de análisis}
-\label{sec:dis-analisis}
+\label{sec:motor-analisis}
 
-% TODO: puerto AudioAnalyzer y estrategia de caché.
+\emph{Nota: diseño previsto. La elección de la librería de análisis depende de una prueba de concepto sobre una muestra real, todavía no realizada (sección~\ref{sec:met-adr}).}
 
+El Analizador de Bibliotecas dependerá de la interfaz \texttt{IAnalizadorMIR}, que aísla el resto del sistema de cualquier librería concreta (\acs{adr}-003). Su contrato será el siguiente: recibirá la ruta de un fichero de audio en un formato admitido (MP3, WAV, FLAC o AIFF) y devolverá el \acs{bpm} y la tonalidad normalizada a la notación de la tabla~\ref{tab:camelot}, o bien una marca de fallo con su causa. El adaptador no propagará al resto del sistema los errores de la librería ni tendrá efectos secundarios: no escribirá en la base de datos ni en el sistema de archivos. Un adaptador que no ofrezca alguno de los dos descriptores lo indicará como fallo, nunca con un valor inventado. El código Camelot no lo calculará el adaptador, sino el dominio, y el nombre y la versión del motor se registrarán en la pista (\texttt{motor\_\allowbreak{}mir}).
+
+Las candidatas son Essentia, como motor principal previsto por su cobertura funcional, y librosa para comparar. La elección se hará con los criterios siguientes: instalación reproducible en Windows y macOS, compatibilidad de la licencia con la del repositorio, lectura de los cuatro formatos, exactitud de tempo y de tonalidad frente a Rekordbox (RNF-02 y RNF-03), coste de análisis (RNF-04) y facilidad de encapsularla tras la interfaz. Los dos primeros serían eliminatorios. Las afirmaciones sobre licencias de las librerías son, por ahora, hipótesis por verificar con la licencia vigente de cada versión.
+
+% =====================================================================================
 \section{Diseño del generador de setlists}
-\label{sec:dis-generador}
+\label{sec:generador}
 
-% TODO: función de coste y algoritmo elegido.
+\emph{Nota: diseño previsto. La estrategia de búsqueda concreta debe validarse con un prototipo y con la medición de RNF-05.}
 
-\section{Diseño de la exportación a Rekordbox}
-\label{sec:dis-exportacion}
+\subsection{Formulación}
 
-% TODO: formato y resolución de rutas.
+La generación se formula como un problema de optimización con restricciones, tal como se planteó en la sección~3.5 y se decidió en \acs{adr}-005. Sea $s=(s_1,\dots,s_n)$ una secuencia de pistas candidatas distintas, con tempo $b(s_i)$, código Camelot $c(s_i)$ y duración $d(s_i)$. Las restricciones, todas obligatorias, son:
 
+\begin{align*}
+b_{\min} \le b(s_i) \le b_{\max}, &\qquad i=1,\dots,n,\\
+H_p\bigl(c(s_i),c(s_{i+1})\bigr)=1, &\qquad i=1,\dots,n-1,\\
+(1-\varepsilon)\,D \le \textstyle\sum_{i=1}^{n} d(s_i) \le (1+\varepsilon)\,D, &
+\end{align*}
+
+junto con la ausencia de repeticiones. $H_p$ es la compatibilidad armónica del preset $p$ elegido por el \acs{dj} (sección~\ref{sec:dominio}), $D$ la duración objetivo y $\varepsilon$ la tolerancia. Entre las secuencias que las cumplen se minimiza un coste que penaliza el salto de tempo y la disonancia armónica entre pistas consecutivas:
+
+\begin{equation}
+J(s)=\sum_{i=1}^{n-1}\Bigl[\alpha\,\bigl|b(s_{i+1})-b(s_i)\bigr|+\beta\,\delta_{\mathrm{arm}}(s_i,s_{i+1})\Bigr],
+\end{equation}
+
+con pesos $\alpha,\beta\ge 0$. La medida de disonancia $\delta_{\mathrm{arm}}$ será, provisionalmente, la distancia circular entre los números Camelot, incrementada en una unidad si cambia el modo. Tanto esa forma como los pesos por defecto se ratificarán con el prototipo.
+
+\subsection{Estrategia prevista}
+
+\begin{itemize}
+  \item \textbf{Candidatas.} Solo participan las pistas disponibles, con \acs{bpm} y tonalidad válidos y dentro del rango, de las bibliotecas del \acs{dj} o de una concreta.
+  \item \textbf{Búsqueda.} Búsqueda con retroceso y propagación de restricciones, con el orden de selección guiado por el coste. El resolutor residirá en el dominio, sin dependencias externas.
+  \item \textbf{Determinismo (RNF-06).} Las candidatas se ordenan de forma estable, la semilla solo desempata entre opciones de igual coste y el límite de esfuerzo se expresa en nodos explorados y no en tiempo, porque un límite de reloj daría resultados distintos en equipos de distinta velocidad.
+  \item \textbf{Inviabilidad (RF-12).} El sistema distinguirá la inviabilidad demostrada, que acompaña de al menos un conjunto de restricciones en conflicto, del límite de esfuerzo agotado, en el que no afirma que no exista solución. No se genera ni se almacena un setlist inválido.
+  \item \textbf{Repliegue.} Si el \emph{benchmark} de RNF-05 (500 pistas candidatas en 30 s) no se cumple, se sustituirá la búsqueda por una búsqueda en haz conservando el modelo de restricciones y su validación.
+\end{itemize}
+
+% =====================================================================================
 \section{Diseño de la interfaz}
-\label{sec:dis-interfaz}
+\label{sec:diseno-interfaz}
 
-% TODO: según la decisión de distribución.
+\emph{Nota: diseño previsto. El formato de la interfaz (aplicación de escritorio en Python o interfaz web local con servidor en Python) permanece en estado propuesto hasta cerrar el análisis y la validación de datos.}
 
+La interfaz seguirá el flujo del \acs{dj} en tres pasos, que se corresponden con los bloques funcionales: seleccionar una carpeta, ver sus estadísticas y lanzar el análisis; definir los parámetros y generar el setlist; y editarlo, guardarlo y, opcionalmente, exportarlo. Con independencia del formato elegido, se aplicarán los principios siguientes.
 
-%%% Local Variables:
-%%% TeX-master: "../book"
-%%% End:
+\begin{itemize}
+  \item La interfaz solo depende de los casos de uso y no contiene reglas de negocio: la compatibilidad armónica, la validación del setlist y la duración total se calculan fuera de ella (sección~\ref{sec:dominio}).
+  \item Las operaciones largas, como el análisis de una biblioteca, se ejecutan sin bloquear la interfaz y muestran su progreso (RF-08).
+  \item Los incumplimientos de los parámetros durante la edición se señalan con avisos visuales no bloqueantes (RF-16 y RF-17), y los errores indican su causa y una acción sugerida.
+\end{itemize}
 
+La decisión entre ambas opciones se tomará con los criterios de coste de desarrollo, facilidad de instalación en Windows y macOS y facilidad de prueba.
 
+% =====================================================================================
+\section{Diseño de la exportación (opcional)}
+\label{sec:diseno-exportacion}
 
+\emph{Nota: ampliación opcional, condicionada al tiempo disponible tras completar el núcleo funcional (\acs{adr}-006).}
 
+Si se implementa, la exportación se accederá mediante la interfaz \texttt{IExportacion} y ofrecerá dos adaptadores, partiendo de las rutas guardadas en la base de datos: la copia de las pistas del setlist, en orden y con un prefijo numérico, a una carpeta local que el \acs{dj} abre desde Rekordbox, y la generación de una lista \texttt{.m3u8} en UTF-8 con las rutas de las pistas. Se descartaron el formato XML de Rekordbox, porque se comprobó que la aplicación solo importa listas \texttt{.m3u} y \texttt{.m3u8}, y la escritura directa en su base de datos, que depende de una estructura propietaria no documentada. En la evaluación multicriterio de \acs{adr}-006 las alternativas obtuvieron 150 puntos (copia en carpeta), 136 (lista \texttt{.m3u8}), 61 (XML) y 47 (escritura directa).
 
-
-
+Ambos adaptadores comprobarán antes de escribir que cada pista existe y es legible, avisarán de las rutas rotas dejando al \acs{dj} elegir entre cancelar y continuar sin ellas, y no modificarán el setlist guardado. El riesgo principal es que el \acs{dj} mueva sus ficheros antes de exportar; su efecto se limita a la verificación previa y al aviso.

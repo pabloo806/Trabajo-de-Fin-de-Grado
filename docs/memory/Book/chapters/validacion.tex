@@ -1,53 +1,216 @@
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Función: capítulo 8, resultados y validación.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\normalsize
+% =====================================================================================
+% Capítulo 8 · Pruebas y validación experimental
+% Fuente: tests/persistence/ (conftest.py, test_schema_integrity.py, test_queries_plan.py),
+%         requirements.md v1.2.2, traceability-matrix.md y docs/architecture/data-model.md v1.0.1
+% Paquetes necesarios en el preámbulo: longtable, booktabs, array
+% Citas nuevas (ver biblio/biblio-nuevas.bib): pytest-docs, python-sqlite3, sqlite-eqp, sqlite-planner
+% Convención del capítulo: las secciones 8.1 y 8.3 a 8.7 describen el PLAN de pruebas; solo la
+% sección 8.2 contiene RESULTADOS, y solo de la capa de persistencia.
+% =====================================================================================
 
 \chapter{Pruebas y validación experimental}
-\label{cha:validacion}
+\label{cap:pruebas}\label{cha:validacion}
 
+Este capítulo describe cómo se comprueba que SetlistGen cumple los requisitos del capítulo~\ref{cap:requisitos}. En el momento de redactarlo, solo la capa de persistencia está implementada, de modo que es la única sobre la que existen resultados. Por eso el capítulo mezcla, de forma explícita, dos tipos de contenido: el plan de pruebas y de validación (secciones~\ref{sec:estrategia-pruebas} y~\ref{sec:pruebas-funcionales} a~\ref{sec:amenazas}), que se redacta en futuro y no afirma resultados, y los resultados verificados de las pruebas de integración de la persistencia (sección~\ref{sec:pruebas-persistencia}).
+
+\providecommand{\figDiagrama}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \IfFileExists{figures/#1.pdf}%
+      {\includegraphics[width=\linewidth,height=0.75\textheight,keepaspectratio]{figures/#1.pdf}}%
+      {\fbox{\parbox{0.8\linewidth}{\centering Falta la figura \texttt{figures/#1.pdf}}}}
+    \caption{#2}
+    \label{#3}
+  \end{figure}}
+
+% =====================================================================================
 \section{Estrategia de pruebas}
-\label{sec:val-estrategia}
+\label{sec:estrategia-pruebas}
 
-% TODO: niveles de prueba y casos límite.
+\subsection{Niveles de prueba}
 
-\section{Pruebas funcionales y de integración}
-\label{sec:val-funcionales}
+La estrategia combina pruebas automáticas, que se ejecutan con \texttt{pytest}~\cite{pytest-docs} y se repiten en cada cambio, con pruebas que no se pueden automatizar o que exigen datos reales. Cada requisito se asigna a la técnica más barata que pueda verificarlo (tabla~\ref{tab:niveles}); la matriz de trazabilidad (sección~\ref{sec:req-trazabilidad}) la completa con la prueba prevista para cada caso de uso.
 
-% TODO: resultados.
+\begin{table}[htbp]
+\centering\small
+\caption{Niveles y técnicas de verificación.}\label{tab:niveles}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.50\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Técnica} & \textbf{Qué verifica} & \textbf{Herramienta} \\ \midrule
+Unitaria & Reglas de negocio del dominio de forma aislada (Camelot, compatibilidad, evaluación de transiciones) & \texttt{pytest} \\
+Integración & Componentes juntos, en particular la persistencia sobre SQLite real & \texttt{pytest} y \texttt{sqlite3}~\cite{python-sqlite3} \\
+Propiedades & Invariantes que deben cumplirse para cualquier entrada generada (por ejemplo, ninguna transición incumple el preset) & \texttt{pytest} \\
+\emph{Benchmark} & Tiempos de análisis y de generación sobre bibliotecas de tamaño controlado & \emph{Scripts} de medición \\
+\emph{Script} de métricas & Exactitud de \acs{bpm} y tonalidad frente a Rekordbox & \emph{Script} sobre un CSV anotado \\
+Manual / revisión & Importación en Rekordbox, usabilidad, revisión de dependencias y de diseño & Registro de resultados \\
+\bottomrule
+\end{tabular}
+\normalsize
+\end{table}
+\normalsize
 
+\subsection{Verificación de los requisitos no funcionales}
+
+La tabla~\ref{tab:rnf-verificacion} indica la técnica prevista para cada requisito no funcional y su estado actual. Se distingue lo que ya está verificado en la capa de persistencia de lo que queda para cuando existan el resto de los componentes.
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.11\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.28\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.28\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.33\linewidth-2\tabcolsep\relax}}
+\caption{Verificación prevista de los requisitos no funcionales y su estado.}\label{tab:rnf-verificacion}\\
+\toprule \textbf{RNF} & \textbf{Requisito} & \textbf{Técnica} & \textbf{Estado} \\ \midrule \endfirsthead
+\toprule \textbf{RNF} & \textbf{Requisito} & \textbf{Técnica} & \textbf{Estado} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RNF-01 & Procesamiento local & Revisión de diseño y de dependencias & Previsto \\
+RNF-02 & Exactitud de \acs{bpm} & \emph{Script} de métricas & Previsto (sección~\ref{sec:validacion-rekordbox}) \\
+RNF-03 & Exactitud de tonalidad & \emph{Script} de métricas & Previsto (sección~\ref{sec:validacion-rekordbox}) \\
+RNF-04 & Tiempo de análisis & \emph{Benchmark} & Previsto \\
+RNF-05 & Tiempo de generación & \emph{Benchmark} (500 candidatas) & Previsto \\
+RNF-06 & Determinismo & Test automatizado & Previsto \\
+RNF-07 & Cumplimiento de restricciones & Tests de propiedades & Previsto \\
+RNF-08 & Persistencia ligera & Integración & Parcial: el esquema no tiene columnas de audio. El reanálisis nulo se verificará con el escáner \\
+RNF-09 & Integridad & Integración & Parcial: atomicidad del guardado de un setlist verificada a nivel de SQLite (sección~\ref{sec:pruebas-persistencia}) \\
+RNF-10 & Arquitectura desacoplada y calidad & Integración continua & Previsto \\
+RNF-11 & Compatibilidad Windows y macOS & Pruebas en ambos sistemas & Parcial: suite ejecutada en Windows y en Linux. Pendiente macOS \\
+RNF-12 & Seguridad de la cuenta & Revisión y tests de aislamiento & Parcial: aislamiento verificado en la base de datos. El \emph{hash} de contraseñas no está implementado \\
+\end{longtable}
+\endgroup
+
+\subsection{Entorno y criterios}
+
+Las pruebas de la capa de persistencia se ejecutan sobre una base de datos SQLite en memoria creada a partir del propio fichero \texttt{schema.sql}, de modo que verifican el esquema real y no una copia. El entorno de referencia es Windows con Python 3.14, y se contrasta también en Linux con Python 3.12 y SQLite 3.45.1. La ejecución en macOS y la integración continua en los dos sistemas principales están pendientes. Un requisito se da por verificado cuando su prueba automática pasa de forma repetible, y las pruebas manuales dejan constancia escrita de su resultado, de la versión del software usada y del sistema operativo.
+
+% =====================================================================================
+\section{Pruebas de integración de la persistencia}
+\label{sec:pruebas-persistencia}
+
+Esta sección recoge resultados verificados.
+
+\subsection{Objetivo y alcance}
+
+Las pruebas comprueban que el esquema físico de SQLite impone los invariantes del modelo de datos (sección~\ref{sec:modelo-datos}) y que las consultas críticas usan los índices previstos. No prueban el comportamiento de la aplicación, que aún no existe, ni el rendimiento sobre disco.
+
+\subsection{Organización de la suite}
+
+La suite está en \texttt{tests/persistence/} y se ejecuta con \texttt{python -m pytest tests/persistence}. Consta de tres ficheros y 178 pruebas (tabla~\ref{tab:suite}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Organización de la suite de pruebas de persistencia.}\label{tab:suite}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.58\linewidth-2\tabcolsep\relax}c}
+\toprule
+\textbf{Fichero} & \textbf{Contenido} & \textbf{Pruebas} \\ \midrule
+\texttt{conftest.py} & Conexión en memoria con el esquema aplicado, claves foráneas activas y funciones para insertar filas válidas & --- \\
+\texttt{test\_schema\_integrity.py} & Estructura, restricciones, columna generada, claves foráneas, \emph{triggers}, estados de pista y atomicidad & 111 \\
+\texttt{test\_queries\_plan.py} & Ejecución y plan de ejecución de las consultas Q-01 a Q-19 & 67 \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Total}} & \textbf{178} \\
+\bottomrule
+\end{tabular}
+\normalsize
+\end{table}
+\normalsize
+
+\subsection{Restricciones y columna generada}
+
+Las pruebas intentan insertar filas inválidas y comprueban que la base las rechaza: usuarios duplicados sin distinguir mayúsculas, rutas duplicadas por cuenta (y permitidas entre cuentas), \acs{bpm} o duración no positivos, tonalidades fuera de las 24 admitidas, una pista fallida sin motivo o con descriptores inconsistentes, un setlist con rango de \acs{bpm} invertido, tolerancia fuera de rango o semilla negativa, o una posición repetida dentro de un setlist. También se comprueba que se acepta lo que debe aceptarse, incluida una semilla de 64 bits y un \acs{bpm} decimal que se recupera sin alterar. Las 24 tonalidades se prueban una a una contra la tabla de correspondencia con el código Camelot, y se comprueba que la columna generada se recalcula al cambiar la tonalidad y que no puede escribirse directamente.
+
+\subsection{Claves foráneas, aislamiento e inmutabilidad}
+
+Con las claves foráneas activas se verifica la política de borrado: borrar un setlist elimina sus entradas pero no las pistas, borrar una biblioteca elimina sus vínculos pero no las pistas, y borrar una pista usada en un setlist se rechaza. Los cinco \emph{triggers} se prueban en los dos sentidos: se rechaza vincular una pista de una cuenta a la biblioteca o al setlist de otra, y se acepta hacerlo dentro de la misma; se rechaza cambiar el propietario de una pista, biblioteca o setlist, y se permite reasignar el mismo valor o modificar otras columnas. Se verifica además que el mismo fichero registrado por dos cuentas da lugar a dos pistas aisladas y que la pista de una no puede entrar en el setlist de la otra.
+
+\subsection{Ciclo de estados y actualización}
+
+Se recorren las transiciones de la tabla~\ref{tab:estados}: una pista pasa de disponible a no disponible y vuelve conservando sus descriptores, pasa a fallida cuando el reanálisis falla y vuelve a disponible solo si se anula el motivo del fallo. Se comprueba que una pista fallida sin descriptores no puede pasar a no disponible, de acuerdo con el diseño. La actualización mediante inserción con resolución de conflicto conserva el identificador, los vínculos con la biblioteca y las entradas en setlists, y un setlist guardado se abre mostrando el estado actual de sus pistas. Se documenta también con una prueba que el reemplazo (\texttt{INSERT OR REPLACE}) está prohibido: sobre una pista usada en un setlist es rechazado por la restricción de borrado. Por último, se verifica que actualizar un setlist es una operación de todo o nada: un fallo a mitad de la sustitución, revertido con \texttt{ROLLBACK}, deja intactos el contenido y la fecha originales, y que intercambiar dos posiciones con una sola sentencia \texttt{UPDATE} viola la unicidad de la posición, razón por la cual el guardado sustituye el contenido completo dentro de una transacción.
+
+\subsection{Planes de ejecución e índices}
+\label{sec:planes}
+
+Para las consultas críticas se carga un volumen realista (dos cuentas con 2\,000 pistas cada una, veinte setlists de treinta pistas y sesenta cuentas adicionales), se ejecuta \texttt{ANALYZE} y se obtiene el plan con \texttt{EXPLAIN QUERY PLAN}~\cite{sqlite-eqp}. Cada consulta se ejecuta, se comprueba su resultado, y se verifica que su plan contiene los índices previstos y ningún recorrido completo de tabla. Los modificadores se ejecutan dentro de una transacción que se revierte.
+
+El análisis detectó un problema que el diseño no había previsto. Las consultas Q-10 (bibliotecas con recuentos) y Q-17 (lista de setlists con número de pistas y duración), escritas con \texttt{JOIN} y \texttt{GROUP BY}, recorrían enteras las tablas de bibliotecas y de setlists, y esta última además ordenaba aparte. El fallo persistía aunque se añadieran más cuentas, de modo que no era un efecto del tamaño de los datos. Se reescribieron con subconsultas correlacionadas, que devuelven las mismas columnas y filas. Tras el cambio, Q-17 usa el índice \texttt{ix\_setlist\_dj\_fecha} y Q-10 usa el índice de la clave única de bibliotecas en cuanto hay varias cuentas. Con apenas cuatro bibliotecas, en cambio, el optimizador recorre la tabla, que es la decisión correcta para una tabla tan pequeña; por eso el volumen de la prueba incluye cuentas adicionales y una prueba documenta este matiz. Para el resto de consultas, el plan usa los índices previstos (tabla~\ref{tab:consultas}).
+
+Otro resultado es la limitación conocida de la búsqueda por título o artista (Q-13): con el comodín inicial en \texttt{LIKE}, no puede usar un índice de texto, y recorre solo las pistas de la cuenta, acotadas por el índice de cuenta y estado.
+
+\subsection{Prueba de mutación}
+
+Para comprobar que las pruebas detectan fallos reales y no pasan por vacuidad, se aplicaron dos mutaciones al esquema en una copia. Eliminar el índice \texttt{ix\_pista\_candidatas} hizo fallar tres pruebas: la estructura, el plan de la consulta de candidatas Q-11 y el de los recuentos por estado. Eliminar el \emph{trigger} \texttt{trg\_setlist\_pista\_mismo\_dj} hizo fallar otras tres: la estructura y las dos que verifican el aislamiento entre cuentas en los setlists. En ambos casos el resto de la suite siguió en verde.
+
+\subsection{Resultados}
+
+La suite completa pasa en los dos entornos en que se ha ejecutado (tabla~\ref{tab:resultados}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Resultados de la suite de persistencia.}\label{tab:resultados}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.36\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Entorno} & \textbf{Resultado} & \textbf{Tiempo aproximado} \\ \midrule
+Windows, Python 3.14 & 178 superadas & 0,5\,s \\
+Linux, Python 3.12, SQLite 3.45.1 & 178 superadas & 0,3\,s \\
+macOS & Pendiente & --- \\
+\bottomrule
+\end{tabular}
+\normalsize
+\end{table}
+\normalsize
+
+Incluye la prueba que exige SQLite 3.31 o superior, necesario para la columna generada.
+
+\subsection{Limitaciones}
+
+\begin{itemize}
+  \item La base de datos es en memoria: los tiempos no son representativos del acceso a disco y las pruebas no cubren el comportamiento ante cortes reales de ejecución, solo la atomicidad de las transacciones.
+  \item Los planes de ejecución dependen del optimizador y de la versión de SQLite. Una versión distinta podría elegir otro plan, y la prueba lo indicaría como fallo.
+  \item El borrado de una cuenta con setlists se resuelve en cascada en SQLite 3.45.1. Es un comportamiento observado y no una garantía documentada, y una prueba avisaría si cambia en otra versión.
+  \item La resolución de la marca de modificación de los ficheros depende del sistema de ficheros y no puede probarse con una base en memoria. Se comprobará con el escáner.
+  \item No se ha ejecutado la suite en macOS, ni existe todavía integración continua.
+\end{itemize}
+
+% =====================================================================================
+\section{Pruebas funcionales y del generador}
+\label{sec:pruebas-funcionales}
+
+\emph{Plan: estas pruebas se diseñarán cuando exista el generador.}
+
+Las pruebas unitarias cubrirán las reglas del dominio: la conversión de las 24 tonalidades a su código Camelot, la compatibilidad de los dos presets, la validación de parámetros con todas sus incidencias y la edición del setlist (reordenar, ordenar, fijar pista inicial, eliminar y añadir con avisos). Para el generador se definirá un conjunto fijo de escenarios con semillas: normales, con restricciones ajustadas e inviables por construcción. Sobre ellos se comprobarán el cumplimiento del 100~\% de las restricciones en setlists no editados (RNF-07), que la misma entrada y la misma semilla producen el mismo setlist (RNF-06), que los escenarios inviables devuelven un diagnóstico y no un setlist (RF-12), y el tiempo de generación con 500 pistas candidatas (RNF-05), medido con varias repeticiones para informar de percentiles y no de medias. Para las pruebas de escala se emplearán bibliotecas sintéticas de descriptores, sin audio y claramente identificadas como tales en los resultados.
+
+% =====================================================================================
 \section{Validación del análisis frente a Rekordbox}
-\label{sec:val-analisis}
+\label{sec:validacion-rekordbox}
 
-% TODO: dataset, protocolo, resultados y discusión.
+\emph{Plan: esta validación requiere el motor de análisis, todavía no implementado.}
 
-\section{Evaluación del generador}
-\label{sec:val-generador}
+La exactitud de \acs{bpm} y de tonalidad (RNF-02 y RNF-03) se medirá frente a los valores que Rekordbox calcula para las mismas pistas. Esa referencia es una estimación de otro sistema y no una verdad absoluta, de modo que las discrepancias se interpretarán como diferencias entre dos estimadores. La validación se realizará fuera de la aplicación: el \acs{dj} anotará en un fichero CSV la ruta, el \acs{bpm} y la tonalidad que muestra Rekordbox para una muestra de unas 100 a 150 pistas de su biblioteca, seleccionadas con un criterio documentado, y un \emph{script} calculará las métricas.
 
-% TODO: cumplimiento de restricciones y calidad.
+Las métricas serán la exactitud estricta de \acs{bpm} (dentro de un $\pm 4~\%$), la exactitud admitiendo errores de octava (factores 2, 1/2, 3 y 1/3), la coincidencia exacta de tonalidad y la compatibilidad en términos de la rueda Camelot, con un desglose de los errores por tipo (octava y otros para el tempo; relativa, quinta, paralela y otros para la tonalidad). Cada proporción se acompañará de su intervalo de confianza de Wilson (sección~3.7). Los umbrales de la especificación son provisionales y se ratificarán con una submuestra reservada para ese fin, sin ajustarlos con los mismos datos con que se evalúa. Cuando el motor y Rekordbox discrepen no se sabrá cuál tiene razón; se propone revisar auditivamente una submuestra de discrepancias, con un tamaño que dependerá del tiempo disponible.
 
-\section{Verificación de la exportación}
-\label{sec:val-exportacion}
-
-% TODO: carga en Rekordbox.
-
+% =====================================================================================
 \section{Valoración por DJs}
-\label{sec:val-djs}
+\label{sec:valoracion-djs}
 
-% TODO: cuestionario y resultados.
+\emph{Plan opcional: depende de la disponibilidad de participantes.}
 
+Si hay al menos tres \acp{dj} disponibles, se les pedirá que valoren la coherencia de setlists generados en una escala de Likert de 1 a 5 y que respondan al cuestionario SUS de usabilidad, con un cuestionario anónimo, consentimiento informado y sin recogida de datos personales. Con muestras tan pequeñas se aplicará estadística descriptiva y no contrastes inferenciales. Si no hay participantes, la evaluación del generador se apoyará únicamente en las métricas objetivas de la sección anterior.
+
+% =====================================================================================
+\section{Verificación de la exportación (opcional)}
+\label{sec:verificacion-exportacion}
+
+\emph{Plan opcional: solo aplica si la ampliación de exportación se implementa (\acs{adr}-006).}
+
+Si se implementa, se definirá un conjunto de setlists de prueba que incluya nombres con espacios, tildes y caracteres Unicode, rutas largas y pistas con ruta rota, y se registrará en cada caso el resultado de abrir la carpeta copiada o importar la lista \texttt{.m3u8} en Rekordbox, junto con la versión de la aplicación y el sistema operativo usados. La verificación en Rekordbox es manual y depende de la versión instalada.
+
+% =====================================================================================
 \section{Discusión y amenazas a la validez}
-\label{sec:val-discusion}
+\label{sec:amenazas}
 
-% TODO: límites de la evaluación.
+\emph{Plan: se completará con los resultados experimentales. Las amenazas identificadas hasta ahora son las siguientes.}
 
-
-%%% Local Variables:
-%%% TeX-master: "../book"
-%%% End:
-
-
-
-
-
-
-
+\begin{itemize}
+  \item \textbf{Validez de la referencia.} Los valores de Rekordbox no son una verdad absoluta, y un acuerdo alto con ellos mide parecido con otro estimador y no exactitud absoluta.
+  \item \textbf{Representatividad de la muestra.} La biblioteca de partida es la del autor, con el sesgo de repertorio y de calidad de etiquetado que ello supone, y el tamaño de la muestra limita la potencia estadística.
+  \item \textbf{Alcance de las pruebas de persistencia.} Se han ejecutado sobre una base en memoria y en dos sistemas; los resultados no se extienden por sí solos a macOS ni a una base en disco con ficheros reales.
+  \item \textbf{Dependencia de versiones.} El esquema y los planes de ejecución dependen de la versión de SQLite, y el análisis de audio de la de la librería elegida y de sus modelos.
+  \item \textbf{Subjetividad de la calidad de un setlist.} La coherencia musical no se reduce a las métricas objetivas, y la valoración por \acp{dj}, si se realiza, tendrá una muestra reducida.
+  \item \textbf{Límites del alcance.} El género no interviene en la generación y la exportación es opcional, de modo que su calidad no forma parte de la evidencia principal.
+\end{itemize}

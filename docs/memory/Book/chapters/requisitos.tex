@@ -1,43 +1,545 @@
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Función: capítulo 5, ingeniería de requisitos.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% =====================================================================================
+% Capítulo 5 · Análisis de requisitos
+% Fuente: docs/requirements/requirements.md v1.2.2 y use-cases.md v1.2.2
+% Paquetes necesarios en el preámbulo (todos incluidos en TeX Live):
+%   longtable, booktabs, array, graphicx
+% Figuras: se esperan en figures/<nombre>.pdf (exportadas desde Draw.io en PDF recortado).
+% Si falta una figura, se dibuja un recuadro con el nombre del fichero que falta.
+% =====================================================================================
 
 \chapter{Análisis de requisitos}
-\label{cha:requisitos}
+\label{cap:requisitos}\label{cha:requisitos}
 
+Este capítulo recoge la especificación de lo que SetlistGen debe hacer y de las cualidades que debe cumplir. Parte del anteproyecto aprobado y de la revisión realizada con los tutores, que acotó el alcance a un sistema local y centrado en el ciclo completo del \acs{dj}: analizar su biblioteca, generar un setlist, editarlo y guardarlo. La sección~\ref{sec:req-vision} presenta el contexto, el alcance y el actor; las secciones~\ref{sec:req-rf} y~\ref{sec:req-rnf} detallan los requisitos funcionales y no funcionales; la sección~\ref{sec:req-cu} los organiza en casos de uso y la sección~\ref{sec:req-trazabilidad} explica cómo se garantiza su trazabilidad.
+
+% -------------------------------------------------------------------------------------
+% Macros locales (nombres poco habituales para no colisionar con la plantilla)
+% -------------------------------------------------------------------------------------
+
+\newcommand{\figDiagrama}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \IfFileExists{figures/#1.pdf}%
+      {\includegraphics[width=\linewidth,height=0.75\textheight,keepaspectratio]{figures/#1.pdf}}%
+      {\fbox{\parbox{0.8\linewidth}{\centering Falta la figura \texttt{figures/#1.pdf}}}}
+    \caption{#2}
+    \label{#3}
+  \end{figure}}
+
+% =====================================================================================
 \section{Visión general y actores}
 \label{sec:req-vision}
 
-% TODO: perfil del \ac{dj} y sistemas externos.
+\subsection{Contexto y alcance del sistema}
 
+La preparación de un setlist exige seleccionar, entre miles de pistas, un subconjunto que cubra una duración dada y ordenarlo respetando la compatibilidad de tempo y de tonalidad entre pistas consecutivas. Las aplicaciones de gestión musical resuelven bien la búsqueda de pistas compatibles con una pista concreta, pero la construcción de una secuencia completa a partir de restricciones globales sigue siendo una tarea manual (sección~\ref{sec:eda-sintesis}). SetlistGen aborda esa fase: analiza una biblioteca local, almacena los descriptores de cada pista y propone un setlist que el \acs{dj} puede editar antes de guardarlo.
+
+El sistema se concibe como una aplicación \emph{local}: el audio y los datos de la biblioteca no salen del equipo del \acs{dj} (RNF-01). En la base de datos solo se guardan la ruta local de cada pista y sus descriptores (título, artista, duración, género, \acs{bpm}, tonalidad y código Camelot), nunca ficheros de audio. La funcionalidad se organiza en tres bloques que reproducen el flujo real del \acs{dj}:
+
+\begin{enumerate}
+  \item \textbf{Bibliotecas y análisis.} El \acs{dj} selecciona una carpeta local, consulta estadísticas previas y ordena su procesamiento. El sistema extrae los metadatos, estima el \acs{bpm} y la tonalidad con un motor de análisis externo, omite las pistas ya analizadas y marca como no disponibles las que desaparecen del disco.
+  \item \textbf{Parámetros y generación.} El \acs{dj} fija la duración objetivo, el rango de \acs{bpm} y la compatibilidad armónica Camelot. El sistema propone un setlist sin repeticiones que cumple las restricciones o explica por qué no existe ninguno.
+  \item \textbf{Edición, guardado y exportación.} El \acs{dj} edita el resultado con total libertad (reordenar, ordenar, fijar una pista inicial, eliminar o añadir pistas), lo guarda de forma privada y, como ampliación opcional, lo exporta.
+\end{enumerate}
+
+\paragraph{Dentro del alcance.}
+\begin{itemize}
+  \item Cuentas locales de \acs{dj} con datos privados.
+  \item Registro y análisis de bibliotecas locales y su actualización incremental.
+  \item Generación de setlists por restricciones, con resultado reproducible mediante semilla.
+  \item Edición flexible y guardado de setlists.
+  \item Exportación opcional (ampliación condicionada al tiempo disponible).
+\end{itemize}
+
+\paragraph{Fuera del alcance.}
+\begin{itemize}
+  \item Reproducción o mezcla de audio y servicios en la nube.
+  \item El panel de gestión y estadísticas, previsto en el anteproyecto como objetivo ampliable, no forma parte de esta versión.
+  \item El uso del género como criterio de generación: el género se extrae de las etiquetas y se muestra, pero no interviene (su calidad es dispar y clasificarlo desde la señal exigiría modelos que exceden el alcance).
+  \item La importación de setlists en formato XML de Rekordbox y la escritura en su base de datos: se ha comprobado que Rekordbox solo importa listas \texttt{.m3u} y \texttt{.m3u8}.
+  \item El almacenamiento de audio en la base de datos.
+  \item La validación de exactitud dentro de la aplicación, que se realiza con un \emph{script} externo (sección~\ref{sec:req-rnf}).
+\end{itemize}
+
+\subsection{Actor único: el DJ}
+
+El único actor del sistema es el \textbf{\acs{dj}}, usuario principal que gestiona su biblioteca, genera sus setlists y consulta sus resultados. Los casos de uso son exclusivamente las acciones que el \acs{dj} inicia. Rekordbox y el sistema de archivos no son actores: el sistema no se comunica con Rekordbox en ejecución, sino que, como mucho, produce ficheros que el \acs{dj} abre o importa, y lee el audio como parte de la biblioteca local. Del mismo modo, los procesos internos (análisis de cada pista, detección de duplicados, cálculo del setlist) son pasos del sistema dentro de los casos de uso y no casos de uso independientes.
+
+\subsection{Decisiones funcionales y límites}
+\label{sec:req-decisiones}
+
+Durante el análisis se tomaron decisiones que condicionan varios requisitos y que conviene tener presentes al leer las secciones siguientes (tabla~\ref{tab:req-decisiones}).
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.22\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.78\linewidth-2\tabcolsep\relax}}
+\caption{Decisiones funcionales que condicionan los requisitos.}\label{tab:req-decisiones}\\
+\toprule \textbf{Tema} & \textbf{Decisión} \\ \midrule \endfirsthead
+\toprule \textbf{Tema} & \textbf{Decisión} \\ \midrule \endhead
+\bottomrule \endlastfoot
+Identificación de pistas & Por cuenta y ruta, con tamaño y fecha de modificación del fichero para detectar cambios. Un fichero movido o renombrado se trata como una pista nueva. \\
+Pistas no disponibles & Se marcan y no se borran, para no romper los setlists guardados que las contienen. \\
+Pistas fallidas & Se guardan con estado y causa, y se excluyen de la generación y de la edición. No se reanalizan salvo que el fichero cambie. \\
+Precisión del \acs{bpm} & Se almacena como número decimal (\texttt{REAL}, con 2 decimales), sin redondear a entero. La interfaz puede mostrarlo redondeado, pero los cálculos usan el valor decimal. \\
+Orden del setlist generado & Lo determina el generador al minimizar el coste de las transiciones. Ordenar por \acs{bpm} o por tonalidad es una acción posterior del \acs{dj} y puede introducir transiciones incompatibles, que se señalan. \\
+Aislamiento entre cuentas & Cada cuenta tiene sus propias filas de pistas, aunque dos cuentas registren la misma carpeta. \\
+Seguridad & La privacidad es la de la aplicación: las contraseñas se almacenan con \emph{hash} con sal, pero no se cifran ni los ficheros ni la base de datos, y no hay recuperación de contraseña. \\
+Género & Atributo informativo, fuera de la generación. \\
+Validación de exactitud & Fuera de la aplicación: el \acs{dj} anota en un CSV los valores que muestra Rekordbox para una muestra de unas 100--150 pistas y un \emph{script} calcula las métricas. Los valores de Rekordbox son una referencia práctica, no una verdad absoluta. \\
+Interfaz & Aplicación de escritorio en Python o interfaz web local: pendiente de decisión (sección~\ref{sec:met-adr}). No condiciona estos requisitos. \\
+\end{longtable}
+\endgroup
+
+% =====================================================================================
 \section{Requisitos funcionales}
 \label{sec:req-rf}
 
-% TODO: resumen de requisitos.md con MoSCoW.
+Los requisitos funcionales se identifican como RF-XX. Un identificador, una vez asignado, no se reutiliza. Cada requisito lleva una prioridad según el método MoSCoW (\emph{Must}, \emph{Should} o \emph{Could}) y un criterio de aceptación verificable. Se agrupan por los bloques funcionales descritos en la sección anterior. Son 22 requisitos: 18 \emph{Must}, 1 \emph{Should} (RF-14) y 3 \emph{Could} (RF-18, RF-21 y RF-22).
 
+\subsection{Cuenta de DJ}
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\caption{Requisitos funcionales: cuenta de DJ.}\label{tab:rf-cuenta}\\
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RF-01 & El \acs{dj} podrá registrar una cuenta con usuario y contraseña, iniciar sesión y cerrarla. Las bibliotecas, pistas y setlists de cada cuenta son privados: ninguna otra cuenta puede verlos ni modificarlos. & Must & Con dos cuentas, ninguna ve los datos de la otra. Un usuario ya existente o una contraseña incorrecta se rechazan con un mensaje claro. \\
+\end{longtable}
+\endgroup
+
+\subsection{Bloque 1: bibliotecas y análisis}
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\caption{Requisitos funcionales del bloque 1: bibliotecas y análisis.}\label{tab:rf-bloque1}\\
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RF-02 & El \acs{dj} seleccionará una carpeta local y, antes de procesarla, el sistema mostrará el tamaño total, el número de archivos de audio, el número de subcarpetas y el tiempo estimado de análisis (por muestreo de pistas). & Must & Los valores coinciden con la carpeta. La estimación se muestra antes de ordenar el procesamiento y se desvía $\leq 30\,\%$ del tiempo real (P). \\
+RF-03 & Al ordenar el procesamiento, el sistema registrará la carpeta como biblioteca del \acs{dj}, la recorrerá de forma recursiva y reconocerá los formatos MP3, WAV, FLAC y AIFF, informando de los ficheros descartados y su motivo. & Must & Se detectan todas las pistas de las subcarpetas. Cada descarte aparece en el informe con su motivo. \\
+RF-04 & El sistema extraerá de cada pista título, artista, duración y género. & Must & Un campo ausente queda como nulo o «desconocido» y no interrumpe el análisis. \\
+RF-05 & El sistema estimará el \acs{bpm} y la tonalidad de cada pista con el motor \acs{mir} y derivará su código Camelot. El \acs{bpm} se almacenará como número decimal en coma flotante (\texttt{REAL}, con 2 decimales), sin redondearlo a entero. Si no se obtiene alguno de los dos descriptores, la pista se guarda con estado «fallida» y su causa. & Must & Cada pista analizada tiene \acs{bpm} y tonalidad válidos, o estado «fallida» con causa. Un \acs{bpm} de 127,5 se guarda y se recupera como 127,50. Las 24 tonalidades se corresponden con su código Camelot. \\
+RF-06 & Antes de analizar cada pista, el sistema comprobará si el \acs{dj} ya la tiene registrada (por ruta, tamaño y fecha de modificación) y no la analizará ni la duplicará. Una pista «fallida» solo se reanaliza si el fichero cambia. & Must & Un segundo procesamiento de la misma carpeta no reanaliza ninguna pista ni crea duplicados, incluidas las fallidas. \\
+RF-07 & El \acs{dj} podrá actualizar una biblioteca ya registrada. El sistema recorrerá de nuevo la carpeta, detectará pistas nuevas, modificadas y no encontradas, y analizará únicamente las nuevas y las modificadas. Las no encontradas se marcarán como «no disponibles» sin borrarlas. Un fichero movido o renombrado se tratará como pista nueva. Una pista no disponible que reaparece en su ruta se reactivará sin reanalizarla si tamaño y fecha coinciden. & Must & Tras añadir pistas, solo esas se analizan. Tras modificar un fichero, solo ese se reanaliza. Una pista eliminada del disco queda «no disponible» y sigue existiendo en los setlists guardados. Una actualización sin cambios no reanaliza nada. \\
+RF-08 & El sistema mostrará el progreso del procesamiento y, al terminar, un informe con pistas analizadas, omitidas, descartadas, fallidas y no disponibles. El fallo de una pista no interrumpe el resto. El \acs{dj} podrá cancelar y se conservarán las pistas ya guardadas. & Must & Con un fichero corrupto, el proceso termina y el fallo figura con su causa. Tras cancelar, las pistas ya procesadas siguen en la base. \\
+\end{longtable}
+\endgroup
+
+\subsection{Bloque 2: parámetros y generación}
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\caption{Requisitos funcionales del bloque 2: parámetros y generación.}\label{tab:rf-bloque2}\\
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RF-09 & El \acs{dj} fijará la duración objetivo del setlist (por ejemplo, 2\,h 30\,min), con una tolerancia configurable ($5\,\%$ por defecto), y el rango de \acs{bpm} admisible (por ejemplo, 85--110). & Must & La duración resultante está dentro de la tolerancia. Ninguna pista queda fuera del rango. \\
+RF-10 & El \acs{dj} elegirá la compatibilidad armónica entre dos presets. \textbf{Estricta:} mismo código, $\pm 1$ con la misma letra, o mismo número con letra opuesta. \textbf{Energética:} la Estricta más el salto de $+2$ con la misma letra. & Must & Con cada preset, todas las transiciones del setlist generado pertenecen a los movimientos que ese preset permite. \\
+RF-11 & El sistema generará una propuesta de setlist ordenada a partir de las pistas candidatas (disponibles, con \acs{bpm} y tonalidad válidos, de las bibliotecas del \acs{dj} o de una concreta si la elige), sin repetir pistas, que cumpla RF-09 y RF-10 y minimice los saltos de \acs{bpm} y la disonancia armónica entre pistas consecutivas. El \acs{dj} podrá indicar una semilla; si no lo hace, el sistema generará y mostrará una. & Must & Ninguna pista aparece dos veces ni es «fallida» o «no disponible». Con la misma biblioteca, parámetros y semilla se obtiene el mismo setlist. \\
+RF-12 & Si no existe una combinación válida, el sistema lo indicará, señalará al menos un conjunto de restricciones en conflicto y no generará un setlist inválido. Si la búsqueda se agota por límite de esfuerzo sin demostrar la inviabilidad, lo informará de forma distinta. & Must & Con parámetros contradictorios se muestra el conflicto, y el mensaje distingue «inviable» de «límite agotado». Los parámetros inválidos se rechazan indicando todas las incidencias y una acción sugerida. \\
+\end{longtable}
+\endgroup
+
+\subsection{Bloque 3: edición, guardado y exportación}
+
+\begingroup\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
+\caption{Requisitos funcionales del bloque 3: edición, guardado y exportación.}\label{tab:rf-bloque3}\\
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RF-13 & El \acs{dj} podrá reordenar manualmente las pistas del setlist y ordenarlo por \acs{bpm} o por tonalidad Camelot, en sentido ascendente o descendente. Tras cada cambio, el sistema recalculará el número de orden (1..N) y reevaluará las transiciones. & Must & Tras mover una pista o ordenar, las posiciones son 1..N sin huecos y las transiciones mostradas corresponden al orden actual. \\
+RF-14 & El \acs{dj} podrá fijar una pista del setlist como canción inicial. El sistema la colocará en la posición 1 una sola vez; no queda anclada, de modo que una ordenación posterior puede moverla. & Should & La pista elegida ocupa la posición 1 y el resto conserva su orden relativo. \\
+RF-15 & El \acs{dj} podrá eliminar pistas del setlist. & Must & La pista desaparece, el orden se renumera y las transiciones se recalculan. \\
+RF-16 & El \acs{dj} podrá añadir manualmente al setlist cualquier pista disponible de sus bibliotecas, buscándola por título, artista, \acs{bpm} o tonalidad, aunque incumpla el rango de \acs{bpm} o la compatibilidad. Se mostrará un aviso visual no bloqueante. No se admiten pistas ya incluidas ni pistas fallidas o no disponibles. & Must & Se añade una pista fuera del rango con aviso y sin impedirlo. Una pista repetida, fallida o no disponible se rechaza indicando el motivo. \\
+RF-17 & El sistema mostrará en tiempo real la duración total del setlist en pantalla (suma de las duraciones de sus pistas) y avisará, sin bloquear, si sale de la tolerancia objetivo. Señalará con aviso visual las transiciones que incumplan la compatibilidad elegida. & Must & La duración se actualiza tras cada edición. Un setlist fuera de tolerancia muestra el aviso. Una transición incompatible aparece señalada. \\
+RF-18 & El \acs{dj} podrá deshacer y rehacer un nivel de cambios de edición en pantalla antes de guardar. & Could & Tras deshacer, el setlist vuelve al estado anterior al último cambio. Rehacer lo restablece. \\
+RF-19 & El \acs{dj} guardará el setlist en SQLite, ya sea como setlist nuevo o actualizando uno existente tras editarlo. Se almacenan la cuenta propietaria, el nombre, la fecha de creación y de última modificación, los parámetros de generación, la semilla y las referencias a las pistas con su número de orden. No se guardan ficheros de audio ni copias de los descriptores. & Must & Un setlist nuevo se recupera con el mismo orden y parámetros. Tras editar uno guardado y actualizarlo, al abrirlo se ve el orden editado y no se crea un duplicado. \\
+RF-20 & El \acs{dj} podrá consultar, abrir y eliminar sus setlists guardados. Al abrir uno, el sistema avisará de las pistas marcadas como «no disponibles» o «fallidas», o cuyo fichero ya no exista. & Must & La lista muestra solo los setlists de la cuenta activa. Una pista movida o borrada en disco, o cuyo reanálisis falló, se señala al abrir. Eliminar un setlist no afecta a la biblioteca. \\
+RF-21 & El \acs{dj} podrá exportar un setlist guardado copiando sus pistas, en orden, a una carpeta local, con un prefijo numérico que conserva el orden (\acs{adr}-006). & Could & La carpeta contiene los ficheros numerados en el orden del setlist. Las pistas con ruta rota se avisan antes de copiar. \\
+RF-22 & El \acs{dj} podrá exportar un setlist guardado como lista \texttt{.m3u8} (UTF-8) con las rutas locales de sus pistas (\acs{adr}-006). & Could & La lista se importa en Rekordbox con las pistas resueltas. Las rutas con tildes y espacios funcionan. \\
+\end{longtable}
+\endgroup
+
+% =====================================================================================
 \section{Requisitos no funcionales}
 \label{sec:req-rnf}
 
-% TODO: criterios medibles.
+Los doce requisitos no funcionales (RNF-01 a RNF-12) establecen las cualidades que debe cumplir el sistema y se verifican con las técnicas indicadas en la tabla~\ref{tab:rnf}. Los umbrales marcados con (P) son provisionales: se ratificarán o ajustarán tras una prueba con datos reales. De los doce, diez son \emph{Must} y dos \emph{Should} (RNF-04 y RNF-05).
 
+\begingroup\footnotesize
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.285\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.285\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.20\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.11\linewidth-2\tabcolsep\relax}}
+\caption{Requisitos no funcionales.}\label{tab:rnf}\\
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Métrica y umbral} & \textbf{Verificación} & \textbf{Prior.} \\ \midrule \endfirsthead
+\toprule \textbf{ID} & \textbf{Requisito} & \textbf{Métrica y umbral} & \textbf{Verificación} & \textbf{Prior.} \\ \midrule \endhead
+\bottomrule \endlastfoot
+RNF-01 & \textbf{Procesamiento local.} Ningún fichero de audio ni dato de la biblioteca sale del equipo. & 0 conexiones de red en el análisis, la generación y el guardado. & Revisión de diseño y de dependencias. & Must \\
+RNF-02 & \textbf{Exactitud de \acs{bpm}} frente a los valores de Rekordbox sobre una muestra de la biblioteca. & $\geq 85\,\%$ dentro de $\pm 4\,\%$, y $\geq 92\,\%$ admitiendo errores de octava (factores 2, 1/2, 3 y 1/3) (P). & \emph{Script} de métricas sobre un CSV anotado, con desglose de errores. & Must \\
+RNF-03 & \textbf{Exactitud de tonalidad.} Misma muestra. & $\geq 65\,\%$ de coincidencia exacta y $\geq 80\,\%$ de compatibilidad Camelot (P). & Misma muestra y \emph{script}. & Must \\
+RNF-04 & \textbf{Tiempo de análisis.} & Media $\leq 10\,\%$ de la duración de la pista por núcleo (P). & \emph{Benchmark} sobre la biblioteca de prueba. & Should \\
+RNF-05 & \textbf{Tiempo de generación.} & Setlist de 2\,h sobre 500 pistas candidatas en $\leq 30$\,s, percentil 95 (P). & \emph{Benchmark} con 500 pistas candidatas. & Should \\
+RNF-06 & \textbf{Determinismo.} & Misma biblioteca, parámetros y semilla producen el mismo setlist. & Test automatizado. & Must \\
+RNF-07 & \textbf{Cumplimiento de restricciones.} & 100\,\% de las transiciones de un setlist generado y no editado cumplen el rango de \acs{bpm} y el preset armónico elegido. & Tests de propiedades. & Must \\
+RNF-08 & \textbf{Persistencia ligera.} SQLite en un único fichero, solo rutas y descriptores, sin audio. & 0 binarios de audio en la base. 0 pistas reanalizadas en un segundo procesamiento. & Test de integración. & Must \\
+RNF-09 & \textbf{Integridad.} Una interrupción no deja la base inconsistente. & La escritura de cada pista y de cada setlist es atómica; un fallo al guardar no deja un setlist a medias. & Test de interrupción. & Must \\
+RNF-10 & \textbf{Arquitectura desacoplada y calidad.} El dominio y la aplicación no importan librerías de audio, de base de datos ni de interfaz. El motor \acs{mir} y el almacenamiento se acceden por interfaces sustituibles. & Comprobación automática de dependencias. Cobertura $\geq 80\,\%$ en dominio y aplicación. & Integración continua. & Must \\
+RNF-11 & \textbf{Compatibilidad.} Windows 10/11 y macOS vigente, con rutas con espacios, tildes y caracteres Unicode. & Mismos resultados funcionales en ambos sistemas. & Pruebas en ambos sistemas. & Must \\
+RNF-12 & \textbf{Seguridad de la cuenta.} Las contraseñas no se guardan en claro: se almacenan con \emph{hash} con sal. Cada consulta de datos se filtra por la cuenta activa. & 0 contraseñas en claro en la base. Ninguna consulta devuelve datos de otra cuenta. & Revisión y tests de aislamiento. & Must \\
+\end{longtable}
+\endgroup
+
+\paragraph{Exactitud frente a Rekordbox.}
+Los requisitos RNF-02 y RNF-03 toman como referencia los valores que Rekordbox calcula para las mismas pistas. Esa referencia es una estimación de otro sistema y no una verdad absoluta, de modo que las discrepancias deben interpretarse como diferencias entre dos estimadores. Para que la medida sea independiente de la aplicación, la validación se hace fuera de ella: el \acs{dj} anota en un CSV los valores que muestra Rekordbox para una muestra de unas 100 a 150 pistas y un \emph{script} calcula las métricas, con el desglose de errores (por ejemplo, errores de octava en el tempo o confusión con la tonalidad relativa) descrito en la sección~\ref{sec:fund-metricas}.
+
+\paragraph{Reproducibilidad y corrección.}
+RNF-06 y RNF-07 convierten en propiedades verificables lo que el \acs{dj} espera del generador: que el mismo punto de partida produzca el mismo resultado y que ningún setlist generado incumpla las restricciones que él fijó. Un setlist editado a mano puede incumplirlas, y en ese caso el sistema lo señala, pero no lo impide (RF-16 y RF-17).
+
+\paragraph{Datos y seguridad.}
+RNF-08 y RNF-09 se refieren a la capa de persistencia y se verifican con una batería de pruebas de integración sobre SQLite (capítulo~\ref{cap:pruebas}). RNF-12 es una propiedad de privacidad de la aplicación: el aislamiento entre cuentas se impone también en la propia base de datos, como se explica en la sección~\ref{sec:modelo-datos}.
+
+% =====================================================================================
 \section{Casos de uso}
 \label{sec:req-cu}
 
-% TODO: catálogo y casos críticos.
+Los casos de uso describen las acciones que el \acs{dj} inicia. Son ocho, de los cuales dos se consideran críticos por concentrar la complejidad técnica del sistema: \textbf{CU-02} (selección y análisis de la biblioteca, que integra el motor de análisis y el control de duplicados) y \textbf{CU-04} (generación del setlist, que resuelve el problema de restricciones).
 
+\subsection{Catálogo}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Catálogo de casos de uso.}\label{tab:cu-catalogo}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}c>{\raggedright\arraybackslash}p{\dimexpr0.28\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{ID} & \textbf{Caso de uso} & \textbf{Bloque} & \textbf{Requisitos} \\ \midrule
+CU-01 & Iniciar sesión / Gestionar cuenta de \acs{dj} & Cuenta & RF-01 \\
+CU-02$^{*}$ & Seleccionar biblioteca local & 1 & RF-02 a RF-06, RF-08 \\
+CU-03 & Actualizar biblioteca & 1 & RF-07, RF-08 \\
+CU-04$^{*}$ & Establecer parámetros para generar setlist & 2 & RF-09 a RF-12 \\
+CU-05 & Editar setlist & 3 & RF-13 a RF-18 \\
+CU-06 & Guardar/Actualizar setlist & 3 & RF-19 \\
+CU-07 & Consultar setlists guardados & 3 & RF-20 \\
+CU-08 & Exportar setlist (opcional) & 3 & RF-21, RF-22 \\
+\bottomrule
+\end{tabular}
+\normalsize\\[2pt]
+{\footnotesize $^{*}$ Caso de uso crítico.}
+\end{table}
+\normalsize
+
+\subsection{Diagrama de casos de uso}
+
+La figura~\ref{fig:casos-de-uso} muestra los ocho casos de uso y su único actor. CU-05 extiende a CU-04 (\texttt{<<extend>>}): el \acs{dj} puede editar la propuesta generada antes de cerrarla, y también puede editar un setlist que abre desde los guardados (CU-07).
+
+\figDiagrama{casos-de-uso}{Diagrama de casos de uso de SetlistGen.}{fig:cu-casos-de-uso}
+
+\subsection{CU-01: Iniciar sesión / Gestionar cuenta de DJ}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-01, RNF-12 \\
+\textbf{Precondiciones} & La aplicación está iniciada y la base de datos disponible. \\
+\textbf{Postcondiciones} & Hay una sesión activa y todo dato creado a partir de ahora pertenece a esa cuenta. Ninguna otra cuenta puede ver ni modificar esos datos. Ninguna contraseña queda en claro en la base. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El sistema muestra la pantalla de acceso.
+  \item El \acs{dj} introduce su usuario y contraseña.
+  \item El sistema comprueba las credenciales contra el \emph{hash} almacenado.
+  \item El sistema abre la sesión y muestra las bibliotecas y setlists de la cuenta.
+  \item Cuando el \acs{dj} lo decide, cierra la sesión y el sistema vuelve a la pantalla de acceso.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} El \acs{dj} no tiene cuenta y elige registrarse: introduce un usuario y una contraseña, el sistema comprueba que el usuario no existe, almacena la contraseña con \emph{hash} y sal y abre la sesión.
+  \item \textbf{A2.} El usuario ya existe o la contraseña no cumple las condiciones mínimas: el sistema indica la causa y pide corregirla.
+  \item \textbf{A3.} Credenciales incorrectas: el sistema lo indica sin revelar cuál de los dos datos es erróneo y permite reintentar.
+\end{itemize}
+
+\subsection{CU-02: Seleccionar biblioteca local}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-02, RF-03, RF-04, RF-05, RF-06, RF-08, RNF-02, RNF-03, RNF-04, RNF-08, RNF-09 \\
+\textbf{Precondiciones} & Hay una sesión activa. El motor \acs{mir} y la base de datos están disponibles. \\
+\textbf{Postcondiciones} & La carpeta queda registrada como biblioteca de la cuenta. Sus pistas están en SQLite con su ruta y descriptores, sin duplicados y sin audio. Cada fallo figura en el informe con su causa. Un segundo procesamiento de la misma carpeta no reanaliza ninguna pista. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} selecciona una carpeta local.
+  \item El sistema recorre la carpeta y calcula el tamaño total, el número de archivos de audio y de subcarpetas, y el tiempo estimado de análisis por muestreo de pistas.
+  \item El sistema muestra las estadísticas.
+  \item El \acs{dj} ordena procesar la biblioteca.
+  \item El sistema registra la carpeta como biblioteca de la cuenta y la recorre de forma recursiva, reconociendo los formatos MP3, WAV, FLAC y AIFF.
+  \item Para cada pista, el sistema comprueba si la cuenta ya la tiene registrada (ruta, tamaño y fecha de modificación). Si es así, la vincula a la biblioteca y no la analiza.
+  \item Para las pistas nuevas, extrae título, artista, duración y género.
+  \item El sistema estima el \acs{bpm} y la tonalidad con el motor \acs{mir} y deriva el código Camelot.
+  \item El sistema guarda la ruta, los metadatos y los descriptores. El \acs{bpm} se almacena como decimal con 2 decimales.
+  \item El sistema muestra el progreso y, al terminar, un informe con pistas analizadas, omitidas, descartadas y fallidas.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} La carpeta no existe o no es legible: el sistema informa de la causa y vuelve al paso 1.
+  \item \textbf{A2.} La carpeta no contiene audio válido: se informa y el caso termina.
+  \item \textbf{A3.} El \acs{dj} no ordena procesar tras ver las estadísticas: el caso termina sin cambios.
+  \item \textbf{A4.} La carpeta ya está registrada como biblioteca de la cuenta: el sistema lo indica y propone actualizarla (CU-03).
+  \item \textbf{A5.} Ficheros no soportados: se descartan y figuran en el informe con su motivo.
+  \item \textbf{A6.} Fichero corrupto o ilegible, o el motor no devuelve \acs{bpm} o tonalidad: la pista se guarda con estado «fallida» y su causa, se excluye de la generación y de la edición, y el proceso continúa.
+  \item \textbf{A7.} Etiquetas ausentes: el campo se guarda como nulo o «desconocido».
+  \item \textbf{A8.} El \acs{dj} cancela el proceso: las pistas ya guardadas se conservan.
+\end{itemize}
+
+\subsection{CU-03: Actualizar biblioteca}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-07, RF-08, RNF-04, RNF-08, RNF-09 \\
+\textbf{Precondiciones} & Hay una sesión activa y la cuenta tiene al menos una biblioteca registrada (CU-02). \\
+\textbf{Postcondiciones} & La biblioteca refleja el contenido actual de la carpeta. Ninguna pista sin cambios fue reanalizada y no hay duplicados. Las pistas no disponibles se conservan, de modo que los setlists guardados que las contienen siguen abriéndose con aviso. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} selecciona una biblioteca registrada y ordena actualizarla.
+  \item El sistema recorre de nuevo la carpeta y clasifica cada fichero como sin cambios, nuevo o modificado (tamaño o fecha distintos) y, para las pistas registradas, no encontrado.
+  \item El sistema muestra un resumen previo con el número de pistas nuevas, modificadas y no encontradas.
+  \item El \acs{dj} confirma.
+  \item El sistema analiza únicamente las pistas nuevas y las modificadas (metadatos, \acs{bpm}, tonalidad y código Camelot) y actualiza el registro de las modificadas.
+  \item El sistema marca como «no disponibles» las pistas no encontradas, sin borrarlas.
+  \item El sistema muestra el progreso y un informe con pistas nuevas, modificadas, no disponibles, sin cambios y fallidas.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} Ninguna pista nueva, modificada o no encontrada: el sistema lo indica y no reanaliza nada.
+  \item \textbf{A2.} La carpeta de la biblioteca ya no existe: el sistema informa de la causa, no marca nada como no disponible y propone elegir otra carpeta.
+  \item \textbf{A3.} Una pista «no disponible» reaparece en su ruta con el mismo tamaño y fecha: el sistema la reactiva sin reanalizarla.
+  \item \textbf{A4.} Un fichero movido o renombrado aparece como pista nueva y su ruta antigua como no encontrada: se aplican ambos tratamientos.
+  \item \textbf{A5.} Fallo en una pista nueva o modificada: se aplica A6 de CU-02.
+  \item \textbf{A6.} El \acs{dj} cancela tras ver el resumen o durante el proceso: no se modifica nada o se conserva lo ya guardado, respectivamente.
+\end{itemize}
+
+\subsection{CU-04: Establecer parámetros para generar setlist}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-09, RF-10, RF-11, RF-12, RNF-05, RNF-06, RNF-07 \\
+\textbf{Precondiciones} & Hay una sesión activa y la cuenta tiene pistas disponibles con \acs{bpm} y tonalidad válidos. \\
+\textbf{Postcondiciones} & Hay un setlist propuesto válido en pantalla, sin pistas repetidas, fallidas ni no disponibles. No se guarda hasta que el \acs{dj} lo decida (CU-06). Con la misma biblioteca, parámetros y semilla se obtiene el mismo resultado. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} solicita crear un setlist.
+  \item El \acs{dj} introduce la duración objetivo (con su tolerancia, $5\,\%$ por defecto), el rango de \acs{bpm} y el preset de compatibilidad Camelot (Estricta o Energética), y opcionalmente una semilla y la biblioteca de origen.
+  \item El sistema valida los parámetros. Si no hay semilla, genera una.
+  \item El sistema selecciona las pistas candidatas: de la cuenta, disponibles y con \acs{bpm} y tonalidad válidos.
+  \item El sistema ejecuta el algoritmo de generación: busca una secuencia sin repeticiones que cumpla el rango de \acs{bpm}, el preset armónico y la duración, y que minimice los saltos de \acs{bpm} y la disonancia armónica.
+  \item El sistema muestra el setlist propuesto con el orden, los descriptores de cada pista, la duración total, la semilla y la evaluación de cada transición.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} Parámetros inválidos (\acs{bpm} mínimo mayor que el máximo, duración no positiva, tolerancia fuera de rango): el sistema indica todas las incidencias con una acción sugerida y vuelve al paso 2.
+  \item \textbf{A2.} No existe combinación válida: el sistema lo demuestra, señala al menos un conjunto de restricciones en conflicto y no genera setlist.
+  \item \textbf{A3.} Candidatas insuficientes para cubrir la duración: se trata como A2 e indica la restricción responsable.
+  \item \textbf{A4.} Límite de búsqueda agotado sin solución ni demostración de inviabilidad: se informa de forma distinta a A2 y se sugiere relajar restricciones.
+  \item \textbf{A5.} El \acs{dj} pide otra propuesta con otra semilla: se vuelve al paso 5.
+\end{itemize}
+
+\subsection{CU-05: Editar setlist}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-13, RF-14, RF-15, RF-16, RF-17, RF-18 \\
+\textbf{Relación} & \texttt{<<extend>>} de CU-04: el \acs{dj} puede editar la propuesta antes de cerrarla. \\
+\textbf{Precondiciones} & Hay un setlist en pantalla, recién propuesto (CU-04) o abierto desde los guardados (CU-07). \\
+\textbf{Postcondiciones} & El setlist en pantalla refleja el orden editado y puede incumplir los parámetros, y cada incumplimiento está señalado. No se guarda hasta CU-06. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} elige una operación: reordenar pistas, ordenar por \acs{bpm} o por tonalidad Camelot (ascendente o descendente), fijar una pista como inicial, eliminar una pista o añadir una pista de sus bibliotecas (buscándola por título, artista, \acs{bpm} o tonalidad).
+  \item El sistema aplica el cambio, renumera el orden (1..N) y reevalúa las transiciones.
+  \item El sistema actualiza la duración total y muestra con aviso visual no bloqueante las pistas o transiciones que incumplen los parámetros y si la duración sale de la tolerancia.
+  \item El \acs{dj} repite hasta quedar conforme.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} El \acs{dj} fija una pista como inicial: el sistema la coloca en la posición 1 una sola vez, sin anclarla. Una ordenación posterior puede moverla.
+  \item \textbf{A2.} El \acs{dj} añade una pista que ya está en el setlist, fallida o no disponible: el sistema lo rechaza e indica el motivo.
+  \item \textbf{A3.} El \acs{dj} añade una pista cuyo fichero ya no existe: el sistema avisa y la añade solo si el \acs{dj} confirma.
+  \item \textbf{A4.} El \acs{dj} deshace o rehace el último cambio (opcional, un nivel): el sistema restablece el estado anterior o posterior.
+  \item \textbf{A5.} El \acs{dj} elimina todas las pistas: el setlist queda vacío y no puede guardarse.
+\end{itemize}
+
+\subsection{CU-06: Guardar/Actualizar setlist}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-19, RNF-08, RNF-09 \\
+\textbf{Precondiciones} & Hay una sesión activa y un setlist no vacío en pantalla. \\
+\textbf{Postcondiciones} & El setlist queda guardado de forma privada y es recuperable con el mismo orden y parámetros. Una actualización no crea un duplicado. No se guardan audio ni copias de los descriptores. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} solicita guardar.
+  \item Si el setlist procede de uno ya guardado, el sistema ofrece actualizarlo o guardarlo como nuevo. Si es nuevo, pide un nombre.
+  \item El sistema guarda en SQLite, de forma atómica, la cuenta propietaria, el nombre, las fechas de creación y de última modificación, los parámetros de generación, la semilla y las referencias a las pistas con su número de orden. Si es una actualización, sustituye el contenido del setlist existente y registra la fecha de modificación.
+  \item El sistema confirma el guardado.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} Ya existe otro setlist con ese nombre: el \acs{dj} elige entre sobrescribirlo y cambiar el nombre.
+  \item \textbf{A2.} El guardado falla: se informa de la causa y el setlist anterior permanece intacto, sin quedar un setlist a medias.
+\end{itemize}
+
+\subsection{CU-07: Consultar setlists guardados}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-20 \\
+\textbf{Precondiciones} & Hay una sesión activa. \\
+\textbf{Postcondiciones} & El setlist abierto queda disponible para editar (CU-05) o exportar (CU-08). Solo se muestran los setlists de la cuenta activa. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} abre la lista de sus setlists guardados.
+  \item El sistema muestra nombre, fecha y duración de cada uno.
+  \item El \acs{dj} abre uno.
+  \item El sistema lo carga con sus pistas en orden y avisa de las pistas marcadas como «no disponibles» o «fallidas», o cuyo fichero ya no exista.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} No hay setlists guardados: se informa.
+  \item \textbf{A2.} El \acs{dj} elimina un setlist: el sistema pide confirmación y lo borra sin afectar a la biblioteca ni a las pistas.
+\end{itemize}
+
+\subsection{CU-08: Exportar setlist (opcional)}
+
+\begingroup\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.25\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.75\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Actor} & \acs{dj} \\
+\textbf{Requisitos} & RF-21, RF-22 (\acs{adr}-006) \\
+\textbf{Precondiciones} & Hay una sesión activa y un setlist guardado. La exportación está implementada. \\
+\textbf{Postcondiciones} & El resultado queda en el destino. El setlist guardado no se modifica. El \acs{dj} abre la carpeta o importa la lista en Rekordbox. \\
+\bottomrule
+\end{tabular}
+\normalsize
+\endgroup
+
+\paragraph{Flujo principal.}
+\begin{enumerate}
+  \item El \acs{dj} selecciona el setlist, el modo (copia en carpeta o lista \texttt{.m3u8}) y el destino.
+  \item El sistema comprueba que cada pista existe en disco.
+  \item El sistema copia las pistas con un prefijo numérico que conserva el orden, o genera la lista \texttt{.m3u8} en UTF-8 con las rutas locales.
+  \item El sistema informa del resultado y de las pistas exportadas.
+\end{enumerate}
+
+\paragraph{Flujos alternativos.}
+\begin{itemize}
+  \item \textbf{A1.} Hay rutas rotas o pistas no disponibles: el sistema lista las pistas afectadas y el \acs{dj} elige entre cancelar y continuar sin ellas.
+  \item \textbf{A2.} El destino no es escribible o no hay espacio suficiente: se informa de la causa y no queda un resultado incompleto sin avisar.
+\end{itemize}
+
+\subsection{Diagramas de secuencia de los casos críticos}
+
+Para los dos casos de uso críticos se ofrece además su diagrama de secuencia, que muestra la colaboración entre los componentes de la arquitectura (capítulo~\ref{cap:diseno}).
+
+\paragraph{CU-02: Seleccionar biblioteca local.}
+La figura~\ref{fig:secuencia-biblioteca} recoge el procesamiento de una carpeta. Tras mostrar las estadísticas y recibir la orden del \acs{dj}, el Analizador de Bibliotecas registra la biblioteca y, para cada pista, consulta a la capa de persistencia si ya está registrada. Solo las pistas nuevas pasan por la lectura de metadatos y el motor \acs{mir}; el resultado, correcto o fallido, se guarda en cualquier caso, y las pistas ya registradas se vinculan a la biblioteca sin reanalizarlas.
+
+\figDiagrama{secuencia-seleccionar-biblioteca}{Diagrama de secuencia de CU-02: Seleccionar biblioteca local.}{fig:sec-biblioteca}
+
+\paragraph{CU-04: Establecer parámetros para generar setlist.}
+La figura~\ref{fig:secuencia-generar} muestra la generación. El Generador valida los parámetros y, si son válidos, obtiene las pistas candidatas de la persistencia, descarta las que no tienen fichero y ejecuta el algoritmo de generación. El resultado es un setlist con la evaluación de cada transición o, si no hay solución, el motivo: restricciones en conflicto o límite de búsqueda agotado.
+
+\figDiagrama{secuencia-generar-setlist}{Diagrama de secuencia de CU-04: Establecer parámetros para generar setlist.}{fig:sec-generar}
+
+% =====================================================================================
 \section{Trazabilidad}
 \label{sec:req-trazabilidad}
 
-% TODO: objetivos del anteproyecto frente a requisitos.
+La trazabilidad permite comprobar que cada necesidad del \acs{dj} tiene un requisito que la especifica, un caso de uso que la materializa, un componente que la implementa y una prueba que la verifica. En este proyecto se mantiene como una cadena en ambos sentidos:
 
+\begin{center}
+Objetivos del anteproyecto $\rightarrow$ requisitos (RF, RNF) $\rightarrow$ casos de uso $\rightarrow$ componentes $\rightarrow$ pruebas
+\end{center}
 
-%%% Local Variables:
-%%% TeX-master: "../book"
-%%% End:
+\paragraph{Con los objetivos del anteproyecto.}
+Los requisitos se derivan de los objetivos específicos del anteproyecto: la importación y los metadatos (O1) se concretan en RF-02 a RF-04; el análisis de \acs{bpm} y tonalidad (O2), en RF-05; la base de datos como fuente única de verdad (O3), en RF-06 a RF-08, RF-19 y RF-20 y en RNF-08 y RNF-09; el generador (O4), en RF-09 a RF-18; la exportación (O5), en RF-21 y RF-22 como ampliación opcional; y la evaluación frente a Rekordbox (O7), en RNF-02 y RNF-03, verificados con la validación externa descrita en la sección~\ref{sec:req-rnf}. El objetivo O6 (panel de estadísticas) queda fuera del alcance de esta versión.
 
+\paragraph{Entre requisitos y casos de uso.}
+Cada requisito funcional aparece en al menos un caso de uso, y cada caso de uso reúne al menos un requisito funcional, de modo que no hay requisitos sin una acción del \acs{dj} que los justifique ni casos de uso sin requisitos que los especifiquen. Los requisitos no funcionales se asocian a los casos de uso en los que son más relevantes (por ejemplo, RNF-02 y RNF-03 a CU-02, o RNF-05 a RNF-07 a CU-04) o se tratan como transversales cuando afectan a todo el sistema (RNF-01, RNF-10 y RNF-11).
 
+\paragraph{Con componentes y pruebas.}
+La matriz de trazabilidad completa asigna a cada caso de uso los componentes que lo realizan y la prueba prevista con la que se verifica (unitaria, de integración, de propiedades, \emph{benchmark}, \emph{script} de métricas, manual o revisión de diseño). Ese desglose se mantiene en el repositorio, en \texttt{docs/requirements/traceability-matrix.md}, y se reproduce en el apéndice~\ref{ap:documentacion}. La tabla~\ref{tab:cobertura-cu} resume la cobertura por caso de uso.
 
+\begin{table}[htbp]
+\centering\small
+\caption{Cobertura de requisitos por caso de uso.}\label{tab:cobertura-cu}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{\dimexpr0.30\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Caso de uso} & \textbf{Requisitos funcionales} & \textbf{Requisitos no funcionales principales} \\ \midrule
+CU-01 & RF-01 & RNF-12 \\
+CU-02 & RF-02 a RF-06, RF-08 & RNF-02, RNF-03, RNF-04, RNF-08, RNF-09 \\
+CU-03 & RF-07, RF-08 & RNF-04, RNF-08, RNF-09 \\
+CU-04 & RF-09 a RF-12 & RNF-05, RNF-06, RNF-07 \\
+CU-05 & RF-13 a RF-18 & --- \\
+CU-06 & RF-19 & RNF-08, RNF-09 \\
+CU-07 & RF-20 & --- \\
+CU-08 & RF-21, RF-22 & --- \\
+\bottomrule
+\end{tabular}
+\normalsize
+\end{table}
+\normalsize
 
-
+\paragraph{Resumen de cobertura.}
+Los 22 requisitos funcionales están cubiertos por al menos un caso de uso (RF-08 lo está por dos: CU-02 y CU-03). De los 12 requisitos no funcionales, 9 se asocian a casos de uso concretos y 3 (RNF-01, RNF-10 y RNF-11) son transversales. Los ocho casos de uso tienen al menos un requisito funcional y una prueba prevista, y no hay ninguno huérfano. Los requisitos opcionales (RF-18, RF-21 y RF-22) no condicionan la entrega del núcleo funcional. Las pruebas previstas se desarrollan en el capítulo~\ref{cap:pruebas}.
 
 

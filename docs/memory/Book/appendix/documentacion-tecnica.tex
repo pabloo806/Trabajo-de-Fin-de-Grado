@@ -1,26 +1,189 @@
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% Función: anexo, planos y diagramas.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\normalsize
+% =====================================================================================
+% Apéndice B · Documentación técnica y diagramas  (esqueleto)
+% Paquetes necesarios en el preámbulo: longtable, booktabs, array, listings
+% Ruta del repositorio: se define \repoRoot (por defecto, tres niveles por encima de Book/).
+% Si el documento principal ya la define, esta línea no la sobrescribe.
+% =====================================================================================
+
+\providecommand{\repoRoot}{../../../}
+
+% Estilo de los listados de código (acentos y símbolos habituales en los comentarios del repositorio)
+\lstset{
+  basicstyle=\ttfamily,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny,
+  captionpos=b,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+           {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {ü}{{\"u}}1 {·}{{\textperiodcentered}}1
+}
 
 \chapter{Documentación técnica y diagramas}
-\label{cha:doc-tecnica}
+\normalsize
+\normalsize
+\label{ap:documentacion}\label{cha:doc-tecnica}
 
+Este apéndice reúne el material técnico de apoyo al cuerpo de la memoria. Los documentos vivos (requisitos, decisiones, modelo de datos, esquema y pruebas) se mantienen en el repositorio del proyecto, que es la fuente de verdad; aquí se reproducen o se enlazan las versiones consultables a la fecha de entrega.
+
+% -------------------------------------------------------------------------------------
 \section{Diagramas de diseño}
-\label{sec:tec-diagramas}
+\label{sec:ap-diagramas}
 
-% TODO: arquitectura, dominio, datos.
+Todos los diagramas del proyecto se mantienen en \texttt{docs/diagrams/} en formato nativo de Draw.io (\texttt{.drawio}, fuente editable) con su exportación vectorial (\texttt{.svg}). Las figuras de la memoria se obtienen exportando cada uno a PDF recortado en \texttt{figures/}. La tabla~\ref{tab:ap-diagramas} los relaciona.
 
+\begin{table}[htbp]
+\centering
+\caption{Diagramas del proyecto.}\label{tab:ap-diagramas}
+\begin{tabular}{>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.32\linewidth-2\tabcolsep\relax}}
+\toprule
+\textbf{Diagrama} & \textbf{Fichero} & \textbf{Referencia en la memoria} \\ \midrule
+Componentes (UML) & \texttt{componentes} & Figura~\ref{fig:componentes} \\
+Casos de uso (UML) & \texttt{casos-de-uso} & Figura~\ref{fig:casos-de-uso} \\
+Secuencia: seleccionar biblioteca local & \texttt{ secuencia-biblioteca} & Figura~\ref{fig:secuencia-seleccionar-biblioteca} \\
+Secuencia: establecer parámetros para generar setlist & \texttt{ secuencia-generar-setlist} & Figura~\ref{fig:secuencia-generar-setlist} \\
+Entidad-relación (notación de Chen) & \texttt{modelo-er} & Figura~\ref{fig:modelo-er} \\
+Modelo relacional & \texttt{modelo-relacional} & Figura~\ref{fig:modelo-relacional} \\
+\bottomrule
+\end{tabular}
+\normalsize
+\end{table}
+\normalsize
+
+% -------------------------------------------------------------------------------------
 \section{Registro de decisiones arquitectónicas}
-\label{sec:tec-adr}
+\label{sec:ap-adr}
 
-% TODO: ADR completas.
+Cada decisión relevante se documenta en un registro (\acs{adr}) en \texttt{docs/architecture/adrs/}, con contexto, problema, alternativas evaluadas, decisión, justificación, consecuencias e impacto. La tabla~\ref{tab:ap-adr} resume el registro; el texto completo de cada \acs{adr} se incluye a continuación o se remite al repositorio.
 
+\begingroup
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.08\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.34\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.24\linewidth-2\tabcolsep\relax}}
+\caption{Registro de decisiones arquitectónicas.}\label{tab:ap-adr}\\
+\toprule \textbf{\acs{adr}} & \textbf{Decisión} & \textbf{Alternativas evaluadas} & \textbf{Estado} \\ \midrule \endfirsthead
+\toprule \textbf{\acs{adr}} & \textbf{Decisión} & \textbf{Alternativas evaluadas} & \textbf{Estado} \\ \midrule \endhead
+\bottomrule \endlastfoot
+001 & Ejecución local en el equipo del \acs{dj} & Aplicación de escritorio, aplicación web local, complemento de Rekordbox & Simplificado \\
+002 & Clean Architecture con puertos y adaptadores & Capas tradicional, Clean Architecture, hexagonal, monolito & Aceptado \\
+003 & Motor de análisis tras una interfaz & Acoplamiento directo, interfaz con adaptadores, motor propio & Aceptado; librería pendiente \\
+004 & SQLite como almacén único & SQLite, PostgreSQL, ficheros & Aceptado; esquema cerrado \\
+005 & Generación por restricciones con función de coste & Voraz, restricciones, búsqueda en haz, metaheurísticas & Aceptado; alcance reducido \\
+006 & Exportación opcional por carpeta o \texttt{.m3u8} & Copia en carpeta, \texttt{.m3u8}, XML de Rekordbox, escritura directa & Propuesto (opcional) \\
+007 & Licencia MIT y dependencias permisivas & Varias políticas de licencias & Simplificado \\
+008 & Python; interfaz por decidir & Varios marcos de interfaz y de empaquetado & Simplificado \\
+009 & Validación sobre una muestra frente a Rekordbox & Biblioteca completa, muestra, conjunto público & Simplificado \\
+010 & Identificación por ruta, tamaño y fecha & Hash, huella acústica, dos niveles & Simplificado \\
+\end{longtable}
+\endgroup
+
+% (Pendiente: incluir el bloque «reutilizable» de cada ADR: contexto, problema, alternativas,
+%  solución adoptada, justificación, ventajas, limitaciones e impacto. Verificar las alternativas
+%  contra el texto vigente de cada ADR antes de citarlas.)
+
+% -------------------------------------------------------------------------------------
+\section{Modelo de datos completo}
+\label{sec:ap-modelo-datos}
+
+El modelo de datos se describe en la sección~\ref{sec:modelo-datos}. El esquema físico completo, tal como se aplica en las pruebas, es el siguiente (listado~\ref{lst:schema}).
+
+\lstinputlisting[
+  language=SQL,
+  caption={Esquema SQLite de SetlistGen (\texttt{schema.sql}).},
+  label={lst:schema},
+  captionpos=t,
+  basicstyle=\ttfamily\scriptsize,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  breakatwhitespace=false,
+  xleftmargin=1.8em,
+  xrightmargin=0.3em,
+  numbers=left,
+  numberstyle=\tiny,
+  numbersep=6pt,
+  frame=single,
+  framerule=0.4pt,
+  framesep=5pt,
+  commentstyle=\upshape,
+  keywordstyle=\bfseries,
+  showstringspaces=false
+]{\repoRoot src/setlistgen/infrastructure/persistence/schema.sql}
+
+Las consultas críticas Q-01 a Q-19 se resumen en la tabla~\ref{tab:consultas}. Su texto completo figura en la sección~7 de \texttt{docs/architecture/data-model.md} y, de forma ejecutable, en \texttt{tests/persistence/test\_queries\_plan.py}.
+
+% Para incluir un tramo concreto de ese fichero:
+% \lstinputlisting[language=Python, firstline=NN, lastline=MM]{\repoRoot tests/persistence/test_queries_plan.py}
+
+% -------------------------------------------------------------------------------------
+\section{Matriz de trazabilidad completa}
+\label{sec:ap-trazabilidad}
+
+La tabla~\ref{tab:ap-matriz} relaciona cada caso de uso con sus requisitos, los componentes que lo realizan y la prueba prevista, según la matriz del repositorio (\texttt{docs/requirements/tracability-matrix.md}). Los requisitos transversales (RNF-01, RNF-10 y RNF-11) afectan a todos los casos de uso.
+
+\begingroup
+\begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.17\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.15\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.46\linewidth-2\tabcolsep\relax}}
+\caption{Matriz de trazabilidad: casos de uso, requisitos, componentes y pruebas.}\label{tab:ap-matriz}\\
+\toprule \textbf{CU} & \textbf{RF} & \textbf{RNF} & \textbf{Comp.} & \textbf{Verificación prevista} \\ \midrule \endfirsthead
+\toprule \textbf{CU} & \textbf{RF} & \textbf{RNF} & \textbf{Comp.} & \textbf{Verificación prevista} \\ \midrule \endhead
+\bottomrule \endlastfoot
+CU-01 & RF-01 & RNF-12 & PE & Integración: registro, inicio y cierre de sesión; usuario duplicado y credenciales incorrectas; aislamiento entre dos cuentas. Revisión: sin contraseñas en claro. \\
+CU-02 & RF-02 a RF-06, RF-08 & RNF-02, 03, 04, 08, 09 & AB, \acs{mir}, PE & Integración: carpeta con subcarpetas, formatos no soportados y un fichero corrupto; segundo procesamiento sin reanálisis ni duplicados. Unitaria: las 24 tonalidades; \acs{bpm} decimal. \emph{Script}: exactitud de \acs{bpm} y tonalidad. \emph{Benchmark}: tiempo de análisis. \\
+CU-03 & RF-07, RF-08 & RNF-04, 08, 09 & AB, \acs{mir}, PE & Integración: añadir, modificar, borrar y mover ficheros; solo se analizan las pistas nuevas y modificadas; una pista borrada queda no disponible y se reactiva si reaparece. \\
+CU-04 & RF-09 a RF-12 & RNF-05, 06, 07 & GS, PE & Propiedades: 100~\% de transiciones dentro del rango y del preset. Unitaria: validación de parámetros; inviabilidad y límite agotado. Integración: determinismo. \emph{Benchmark}: 500 candidatas en 30\,s. \\
+CU-05 & RF-13 a RF-18 & --- & GS, PE & Unitaria: reordenar, ordenar por \acs{bpm} y Camelot, fijar inicial, eliminar, añadir con aviso, deshacer y rehacer; duración y transiciones actualizadas. Manual: usabilidad. \\
+CU-06 & RF-19 & RNF-08, 09 & PE & Integración: guardar y recuperar con el mismo orden y parámetros; actualizar sin duplicar; un fallo deja intacto el setlist anterior. \\
+CU-07 & RF-20 & --- & PE & Integración: solo los setlists de la cuenta activa; aviso de pistas no disponibles o fallidas al abrir; eliminar no afecta a la biblioteca. \\
+CU-08 & RF-21, RF-22 & --- & EX, PE & Integración: carpeta numerada y lista \texttt{.m3u8} con tildes y espacios; aviso de rutas rotas. Manual: importación en Rekordbox. \\
+\end{longtable}
+\endgroup
+
+Componentes: UI (interfaz de usuario, presente en todos), AB (analizador de bibliotecas), GS (generador de setlists), PE (persistencia), EX (exportación, opcional) y \acs{mir} (motor de análisis externo).
+
+% -------------------------------------------------------------------------------------
+\section{Suite de pruebas de persistencia}
+\label{sec:ap-suite}
+
+La organización y los resultados de la suite se describen en la sección~\ref{sec:pruebas-persistencia}. Su estructura es la siguiente.
+
+\begingroup\footnotesize\begin{verbatim}
+tests/
+`-- persistence/
+    |-- conftest.py                 Conexión en memoria y utilidades de datos
+    |-- test_schema_integrity.py    111 pruebas: restricciones, claves foráneas,
+    |                               triggers, estados y atomicidad
+    `-- test_queries_plan.py        67 pruebas: ejecución y plan de Q-01 a Q-19
+\end{verbatim}
+\normalsize\endgroup
+
+A modo de ejemplo, así se verifica que el \emph{trigger} de aislamiento impide meter la pista de una cuenta en el setlist de otra:
+
+\begingroup\footnotesize\begin{verbatim}
+def test_setlist_y_pista_de_distinto_dj_rechazadas(self, datos, conn):
+    a, b = datos.dj("a"), datos.dj("b")
+    setlist_b, pista_a = datos.setlist(b), datos.pista(a)
+    with pytest.raises(sqlite3.IntegrityError, match="DJ distintos"):
+        datos.anadir(setlist_b, pista_a, 1)
+    assert n(conn, "setlist_pista") == 0
+\end{verbatim}
+\normalsize\endgroup
+
+Para ejecutarla desde la raíz del repositorio: \texttt{python -m pytest tests/persistence}.
+
+% -------------------------------------------------------------------------------------
 \section{Manual de mantenimiento}
-\label{sec:tec-mantenimiento}
+\label{sec:ap-mantenimiento}
 
-% TODO: cómo extender analizadores y exportadores.
+\emph{Por completar tras la implementación. Contenido previsto:}
 
-
-%%% Local Variables:
-%%% TeX-master: "../book"
-%%% End:
+\begin{itemize}
+  \item Preparación del entorno de desarrollo (entorno virtual, dependencias y versión mínima de SQLite).
+  \item Ejecución de las pruebas y lectura de sus resultados.
+  \item Cambios en el esquema de la base de datos: cómo modificar \texttt{schema.sql}, los \emph{triggers} y las pruebas asociadas, y cómo actualizar la versión del esquema.
+  \item Cómo añadir un adaptador de análisis o de exportación sin tocar el dominio.
+  \item Actualización de los diagramas (fuente \texttt{.drawio}, exportación \texttt{.svg} y PDF para la memoria).
+  \item Orden de actualización de la documentación ante un cambio: requisitos y casos de uso, matriz de trazabilidad, modelo de datos y esquema, pruebas y memoria.
+\end{itemize}
