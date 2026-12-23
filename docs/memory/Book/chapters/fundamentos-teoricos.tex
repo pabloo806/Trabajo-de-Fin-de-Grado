@@ -185,7 +185,7 @@ Esta estructura tiene dos consecuencias para el diseño. Primero, para que Rekor
 
 \subsection{Listas M3U y M3U8}
 
-M3U es un formato de texto plano para listas de reproducción en el que cada línea es una ruta o una dirección de un fichero de audio, y M3U8 es su variante con codificación UTF-8. Por su simplicidad, se utiliza como formato complementario y como formato de exportación de los datos del panel (RF-28). No transporta los atributos analíticos de las pistas.
+M3U es un formato de texto plano para listas de reproducción en el que cada línea es una ruta o una dirección de un fichero de audio \cite{m3u8_spec}, y M3U8 es su variante con codificación UTF-8. Por su simplicidad, se utiliza como formato complementario y como formato de exportación de los datos del panel (RF-28). No transporta los atributos analíticos de las pistas.
 
 \subsection{Metadatos incrustados}
 
@@ -196,7 +196,7 @@ Los metadatos de los ficheros de audio se almacenan en etiquetas cuyo formato de
 
 \subsection{Descriptores estimados}
 
-Para el tempo se emplean las dos exactitudes descritas en la sección~\ref{sec:fund-bpm}, la estricta y la que tolera errores de octava~\cite{gouyon2006experimental}. Para la tonalidad se distinguen la coincidencia exacta de tónica y modo y la compatibilidad en términos de la rueda Camelot, que es la que importa para la mezcla. Además, los errores de tonalidad se clasifican por tipo (quinta, relativa, paralela, otros). Las campañas de evaluación del campo, como MIREX, ponderan los errores según su cercanía musical, en el mismo sentido. Al tratarse de proporciones sobre un número finito de pistas, los resultados deben acompañarse de intervalos de confianza, por ejemplo mediante el intervalo de Wilson para una proporción, y no solo de un valor puntual (requisito RNF-09).
+Para el tempo se emplean las dos exactitudes descritas en la sección~\ref{sec:fund-bpm}, la estricta y la que tolera errores de octava~\cite{gouyon2006experimental}. Para la tonalidad se distinguen la coincidencia exacta de tónica y modo y la compatibilidad en términos de la rueda Camelot, que es la que importa para la mezcla. Además, los errores de tonalidad se clasifican por tipo (quinta, relativa, paralela, otros). Las campañas de evaluación del campo, como MIREX \cite{mirex_eval}, ponderan los errores según su cercanía musical, en el mismo sentido. Al tratarse de proporciones sobre un número finito de pistas, los resultados deben acompañarse de intervalos de confianza, por ejemplo mediante el intervalo de Wilson para una proporción, y no solo de un valor puntual (requisito RNF-09).
 
 La referencia en este trabajo son los valores de Rekordbox sobre las mismas pistas. Es una referencia práctica, porque es la herramienta con la que El \acs{dj} trabaja, pero no una verdad absoluta, y las discrepancias deben interpretarse como diferencias entre dos estimadores. Los conjuntos de datos con anotaciones obtenidas de otras fuentes, como los de \acs{edm} de Knees et al.~\cite{knees2015giantsteps}, pueden servir de contraste complementario.
 

@@ -17,7 +17,7 @@ Este capítulo recoge la especificación de lo que SetlistGen debe hacer y de la
 % -------------------------------------------------------------------------------------
 
 \newcommand{\figDiagrama}[3]{%
-  \begin{figure}[htbp]
+  \begin{figure}[!htbp]
     \centering
     \IfFileExists{figures/#1.pdf}%
       {\includegraphics[width=\linewidth,height=0.75\textheight,keepaspectratio]{figures/#1.pdf}}%
@@ -111,7 +111,7 @@ RF-01 & El \acs{dj} podrá registrar una cuenta con usuario y contraseña, inici
 
 \begingroup\small
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
-\caption{Requisitos funcionales del bloque 1: bibliotecas y análisis.}\label{tab:rf-bloque1}\\
+\caption{Requisitos funcionales del bloque 1: bibliotecas y análisis.\label{fig:secuencia-biblioteca}}\label{tab:rf-bloque1}\\
 \toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
 \toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
 \bottomrule \endlastfoot
@@ -129,7 +129,7 @@ RF-08 & El sistema mostrará el progreso del procesamiento y, al terminar, un in
 
 \begingroup\small
 \begin{longtable}{>{\raggedright\arraybackslash}p{\dimexpr0.10\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.12\linewidth-2\tabcolsep\relax}>{\raggedright\arraybackslash}p{\dimexpr0.38\linewidth-2\tabcolsep\relax}}
-\caption{Requisitos funcionales del bloque 2: parámetros y generación.}\label{tab:rf-bloque2}\\
+\caption{Requisitos funcionales del bloque 2: parámetros y generación.\label{fig:secuencia-generar}}\label{tab:rf-bloque2}\\
 \toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endfirsthead
 \toprule \textbf{ID} & \textbf{Requisito} & \textbf{Prior.} & \textbf{Criterio de aceptación} \\ \midrule \endhead
 \bottomrule \endlastfoot
@@ -207,7 +207,7 @@ Los casos de uso describen las acciones que el \acs{dj} inicia. Son ocho, de los
 
 \begin{table}[htbp]
 \centering\small
-\caption{Catálogo de casos de uso.}\label{tab:cu-catalogo}
+\caption{Catálogo de casos de uso.\label{fig:casos-de-uso}}\label{tab:cu-catalogo}
 \begin{tabular}{l>{\raggedright\arraybackslash}p{\dimexpr0.40\linewidth-2\tabcolsep\relax}c>{\raggedright\arraybackslash}p{\dimexpr0.28\linewidth-2\tabcolsep\relax}}
 \toprule
 \textbf{ID} & \textbf{Caso de uso} & \textbf{Bloque} & \textbf{Requisitos} \\ \midrule
@@ -228,7 +228,7 @@ CU-08 & Exportar setlist (opcional) & 3 & RF-21, RF-22 \\
 
 \subsection{Diagrama de casos de uso}
 
-La figura~\ref{fig:casos-de-uso} muestra los ocho casos de uso y su único actor. CU-05 extiende a CU-04 (\texttt{<<extend>>}): el \acs{dj} puede editar la propuesta generada antes de cerrarla, y también puede editar un setlist que abre desde los guardados (CU-07).
+La figura~\ref{fig:casos-de-uso} muestra los ocho casos de uso y su único actor. CU-05 se inicia directamente desde el actor \acs{dj}, sin relación \texttt{<<extend>>}: permite editar tanto una propuesta recién generada (CU-04) como cualquier setlist guardado (CU-07).
 
 \figDiagrama{casos-de-uso}{Diagrama de casos de uso de SetlistGen.}{fig:cu-casos-de-uso}
 
@@ -377,7 +377,7 @@ La figura~\ref{fig:casos-de-uso} muestra los ocho casos de uso y su único actor
 \toprule
 \textbf{Actor} & \acs{dj} \\
 \textbf{Requisitos} & RF-13, RF-14, RF-15, RF-16, RF-17, RF-18 \\
-\textbf{Relación} & \texttt{<<extend>>} de CU-04: el \acs{dj} puede editar la propuesta antes de cerrarla. \\
+\textbf{Relación} & Independiente (iniciado por el \acs{dj} tras CU-04 o desde CU-07). \\
 \textbf{Precondiciones} & Hay un setlist en pantalla, recién propuesto (CU-04) o abierto desde los guardados (CU-07). \\
 \textbf{Postcondiciones} & El setlist en pantalla refleja el orden editado y puede incumplir los parámetros, y cada incumplimiento está señalado. No se guarda hasta CU-06. \\
 \bottomrule

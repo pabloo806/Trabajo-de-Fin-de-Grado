@@ -16,7 +16,7 @@
 Este capítulo describe cómo se construye SetlistGen a partir de los requisitos del capítulo~\ref{cap:requisitos}. Se divide en dos partes de madurez distinta. La arquitectura (sección~\ref{sec:arquitectura}) y el modelo de datos (sección~\ref{sec:modelo-datos}) están diseñados al detalle y el esquema de la base de datos está implementado y verificado con una batería de pruebas de integración (sección~\ref{sec:pruebas-persistencia}). Los módulos de análisis, generación, interfaz y exportación (secciones~\ref{sec:motor-analisis} a~\ref{sec:diseno-exportacion}) se presentan como diseño previsto: su implementación depende de pruebas de concepto y prototipos que aún no se han realizado, y cada una de esas secciones lo indica al comienzo.
 
 \providecommand{\figDiagrama}[3]{%
-  \begin{figure}[ht!]
+  \begin{figure}[!htbp]
     \centering
     \IfFileExists{figures/#1.pdf}%
       {\includegraphics[width=\linewidth,height=0.75\textheight,keepaspectratio]{figures/#1.pdf}}%
@@ -544,6 +544,13 @@ ORDER BY s.fecha_modificacion DESC;
 \end{itemize}
 
 % =====================================================================================
+
+\textbf{Mantenimiento de la entidad \texttt{dj} como preparaci\'on para l\'ineas futuras.} Aunque la versi\'on actual de SetlistGen se ejecuta \'integramente en local y opera en modo monousuario (con un \'unico perfil local por defecto), la entidad \texttt{dj} ---junto con sus claves for\'aneas y los cinco \emph{triggers} de aislamiento entre cuentas--- se conserva deliberadamente en el modelo entidad-relaci\'on, en el modelo relacional y en el esquema f\'isico (\texttt{schema.sql}). Esta decisi\'on responde a dos motivos t\'ecnicos:
+\begin{enumerate}
+  \item \textbf{Evoluci\'on hacia un entorno multiusuario sin rehacer el modelo:} cuando la aplicaci\'on incorpore distribuci\'on multiusuario o sincronizaci\'on entre distintos equipos (l\'inea futura), los ficheros de audio dejar\'an de referenciarse \'unicamente mediante rutas absolutas locales y pasar\'an a gestionarse como recursos portables (por ejemplo, almacenamiento o exportaci\'on de ficheros MP3 reproducibles), evitando inconsistencias de ruta entre ordenadores. En ese escenario, la separaci\'on estricta de bibliotecas, pistas y setlists por cuenta ser\'a imprescindible.
+  \item \textbf{Coste operativo nulo en local:} mantener una \'unica fila por defecto para el usuario local no penaliza el rendimiento ni complica la l\'ogica de la capa de aplicaci\'on, preserva la integridad estructural del dise\~no y evita una migraci\'on destructiva del esquema y de sus 178 pruebas de persistencia cuando se active el soporte multiusuario.
+\end{enumerate}
+
 \section{Diseño del motor de análisis}
 \label{sec:motor-analisis}
 
@@ -612,3 +619,5 @@ La decisión entre ambas opciones se tomará con los criterios de coste de desar
 Si se implementa, la exportación se accederá mediante la interfaz \texttt{IExportacion} y ofrecerá dos adaptadores, partiendo de las rutas guardadas en la base de datos: la copia de las pistas del setlist, en orden y con un prefijo numérico, a una carpeta local que el \acs{dj} abre desde Rekordbox, y la generación de una lista \texttt{.m3u8} en UTF-8 con las rutas de las pistas. Se descartaron el formato XML de Rekordbox, porque se comprobó que la aplicación solo importa listas \texttt{.m3u} y \texttt{.m3u8}, y la escritura directa en su base de datos, que depende de una estructura propietaria no documentada. En la evaluación multicriterio de \acs{adr}-006 las alternativas obtuvieron 150 puntos (copia en carpeta), 136 (lista \texttt{.m3u8}), 61 (XML) y 47 (escritura directa).
 
 Ambos adaptadores comprobarán antes de escribir que cada pista existe y es legible, avisarán de las rutas rotas dejando al \acs{dj} elegir entre cancelar y continuar sin ellas, y no modificarán el setlist guardado. El riesgo principal es que el \acs{dj} mueva sus ficheros antes de exportar; su efecto se limita a la verificación previa y al aviso.
+
+\medskip\noindent
